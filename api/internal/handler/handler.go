@@ -133,11 +133,7 @@ func writeError(w http.ResponseWriter, status int, err error, code, message stri
 	writeJSON(w, status, errorResponse{Error: errorBody{Code: code, Message: message}})
 }
 
-// handleWithService is a DRY helper to parse params, call service, and handle standard errors/responses
-func (h *Handler) handleWithService(w http.ResponseWriter, r *http.Request, svcCall func(ctx context.Context, p queryParams) (any, error)) {
-	params := parseQueryParams(r)
-
-	resp, err := svcCall(r.Context(), params)
+func (h *Handler) writeServiceResult(w http.ResponseWriter, resp any, err error) {
 	if err != nil {
 		if errors.Is(err, service.ErrNotFound) {
 			writeError(w, http.StatusNotFound, err, codeNotFound, err.Error())
@@ -155,6 +151,19 @@ func (h *Handler) handleWithService(w http.ResponseWriter, r *http.Request, svcC
 	}
 
 	writeJSON(w, http.StatusOK, resp)
+}
+
+// handleWithService is a DRY helper to parse params, call service, and handle standard errors/responses
+func (h *Handler) handleWithService(w http.ResponseWriter, r *http.Request, svcCall func(ctx context.Context, p queryParams) (any, error)) {
+	params := parseQueryParams(r)
+	resp, err := svcCall(r.Context(), params)
+	h.writeServiceResult(w, resp, err)
+}
+
+// handleDetail is a DRY helper to call a detail service method and handle standard errors/responses
+func (h *Handler) handleDetail(w http.ResponseWriter, r *http.Request, svcCall func(ctx context.Context) (any, error)) {
+	resp, err := svcCall(r.Context())
+	h.writeServiceResult(w, resp, err)
 }
 
 // ---------------- Dispatcher for Two-Segment Routes ----------------
@@ -202,16 +211,9 @@ func (h *Handler) handleProvinsi(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleProvinsiByKode(w http.ResponseWriter, r *http.Request, kode string) {
-	resp, err := h.svc.GetProvinsiByKode(r.Context(), kode)
-	if err != nil {
-		if errors.Is(err, service.ErrNotFound) {
-			writeError(w, http.StatusNotFound, err, codeNotFound, err.Error())
-			return
-		}
-		writeError(w, http.StatusInternalServerError, err, codeInternalError, "Terjadi kesalahan pada server")
-		return
-	}
-	writeJSON(w, http.StatusOK, resp)
+	h.handleDetail(w, r, func(ctx context.Context) (any, error) {
+		return h.svc.GetProvinsiByKode(ctx, kode)
+	})
 }
 
 // ---------------- Kabupaten / Kota ----------------
@@ -222,16 +224,9 @@ func (h *Handler) handleKabKota(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleKabKotaByKode(w http.ResponseWriter, r *http.Request, kode string) {
-	resp, err := h.svc.GetKabKotaByKode(r.Context(), kode)
-	if err != nil {
-		if errors.Is(err, service.ErrNotFound) {
-			writeError(w, http.StatusNotFound, err, codeNotFound, err.Error())
-			return
-		}
-		writeError(w, http.StatusInternalServerError, err, codeInternalError, "Terjadi kesalahan pada server")
-		return
-	}
-	writeJSON(w, http.StatusOK, resp)
+	h.handleDetail(w, r, func(ctx context.Context) (any, error) {
+		return h.svc.GetKabKotaByKode(ctx, kode)
+	})
 }
 
 func (h *Handler) handleKabKotaByProvinsiWithKode(w http.ResponseWriter, r *http.Request, kodeProv string) {
@@ -256,16 +251,9 @@ func (h *Handler) handleKecamatan(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleKecamatanByKode(w http.ResponseWriter, r *http.Request, kode string) {
-	resp, err := h.svc.GetKecamatanByKode(r.Context(), kode)
-	if err != nil {
-		if errors.Is(err, service.ErrNotFound) {
-			writeError(w, http.StatusNotFound, err, codeNotFound, err.Error())
-			return
-		}
-		writeError(w, http.StatusInternalServerError, err, codeInternalError, "Terjadi kesalahan pada server")
-		return
-	}
-	writeJSON(w, http.StatusOK, resp)
+	h.handleDetail(w, r, func(ctx context.Context) (any, error) {
+		return h.svc.GetKecamatanByKode(ctx, kode)
+	})
 }
 
 func (h *Handler) handleKecamatanByKabKotaWithKode(w http.ResponseWriter, r *http.Request, kodeKab string) {
@@ -290,16 +278,9 @@ func (h *Handler) handleDesaKel(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleDesaKelByKode(w http.ResponseWriter, r *http.Request, kode string) {
-	resp, err := h.svc.GetDesaKelurahanByKode(r.Context(), kode)
-	if err != nil {
-		if errors.Is(err, service.ErrNotFound) {
-			writeError(w, http.StatusNotFound, err, codeNotFound, err.Error())
-			return
-		}
-		writeError(w, http.StatusInternalServerError, err, codeInternalError, "Terjadi kesalahan pada server")
-		return
-	}
-	writeJSON(w, http.StatusOK, resp)
+	h.handleDetail(w, r, func(ctx context.Context) (any, error) {
+		return h.svc.GetDesaKelurahanByKode(ctx, kode)
+	})
 }
 
 func (h *Handler) handleDesaKelByKecamatanWithKode(w http.ResponseWriter, r *http.Request, kodeKec string) {
