@@ -7,12 +7,13 @@ import Sitemap from 'vite-plugin-sitemap';
 
 const endpoint = [
   'tentang-api',
-  'fitur-utama',
   'panduan-instalasi',
   'api-documentation/get-provinsi',
   'api-documentation/get-kabupaten-kota',
   'api-documentation/get-kecamatan',
   'api-documentation/get-desa-kelurahan',
+  'api-documentation/search',
+  'api-documentation/reverse-geocoding',
   'data-wilayah/provinsi',
   'data-wilayah/kabupaten-kota',
   'data-wilayah/kecamatan',
@@ -23,7 +24,7 @@ export default defineConfig({
   plugins: [
     react(),
     tailwindcss(),
-    Sitemap({ hostname: 'https://nusakita.yuefii.site', dynamicRoutes }),
+    Sitemap({ hostname: 'https://nusantarakita.web.id', dynamicRoutes }),
   ],
   resolve: {
     alias: {

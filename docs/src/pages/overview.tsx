@@ -1,7 +1,7 @@
 import OverviewMap from '@/components/overview/overview-map';
 import OverViewSelects from '@/components/overview/overview-selects';
 import EndpointUrl from '@/components/ui/endpoint-url';
-import { useOverview } from '@/context/overview-provider';
+import { useOverview } from '@/context/overview-context';
 import 'leaflet/dist/leaflet.css';
 import { ArrowRight, Compass, FileCode, Sparkles } from 'lucide-react';
 import { Link } from 'react-router';
@@ -92,7 +92,7 @@ const Overview = () => {
           </Link>
 
           <Link
-            to="/paduan-instalasi"
+            to="/panduan-instalasi"
             className="border-border/80 bg-background hover:bg-muted text-foreground inline-flex cursor-pointer items-center gap-2 rounded-md border px-4 py-2.5 text-sm font-medium transition-colors"
           >
             <Compass className="h-4 w-4" />

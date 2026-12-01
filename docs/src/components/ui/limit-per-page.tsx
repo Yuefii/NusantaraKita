@@ -7,7 +7,7 @@ import {
   SelectValue,
 } from './select';
 
-export const LIMI_PER_PAGE = [5, 10, 20, 30, 40, 50];
+const LIMI_PER_PAGE = [5, 10, 20, 30, 40, 50];
 
 export default function LimitPerPage() {
   const { params, setParams } = useParams();

@@ -1,5 +1,5 @@
 import AppLayout from '@/components/layouts/app-layout';
-import { createBrowserRouter } from 'react-router';
+import { createBrowserRouter, redirect } from 'react-router';
 
 export const routers = createBrowserRouter([
   {
@@ -20,11 +20,15 @@ export const routers = createBrowserRouter([
         }),
       },
       {
-        path: '/paduan-instalasi',
+        path: '/panduan-instalasi',
         lazy: async () => ({
-          Component: (await import('@/pages/instalation-guide'))
-            .InstalationGuide,
+          Component: (await import('@/pages/installation-guide'))
+            .InstallationGuide,
         }),
+      },
+      {
+        path: '/paduan-instalasi',
+        loader: () => redirect('/panduan-instalasi'),
       },
       {
         path: '/api-documentation',

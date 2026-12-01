@@ -1,6 +1,13 @@
 import { useCallback, useMemo } from 'react';
 import { useSearchParams } from 'react-router';
 
+const parsePositiveInt = (value: string | null, fallback: number): number => {
+  if (value === null) return fallback;
+  const parsed = Number.parseInt(value, 10);
+  if (Number.isNaN(parsed) || parsed < 1) return fallback;
+  return parsed;
+};
+
 const useParams = () => {
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -11,8 +18,8 @@ const useParams = () => {
 
     return {
       pagination: pagination !== null ? pagination === 'true' : true,
-      limit: limit !== null ? parseInt(limit, 10) : 10,
-      halaman: halaman !== null ? parseInt(halaman, 10) : 1,
+      limit: parsePositiveInt(limit, 10),
+      halaman: parsePositiveInt(halaman, 1),
     };
   }, [searchParams]);
 
