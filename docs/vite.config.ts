@@ -30,4 +30,29 @@ export default defineConfig({
       '@': path.resolve(__dirname, './src'),
     },
   },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return;
+          if (id.includes('leaflet') || id.includes('react-leaflet')) {
+            return 'vendor-leaflet';
+          }
+          if (
+            id.includes('/react/') ||
+            id.includes('/react-dom/') ||
+            id.includes('react-router')
+          ) {
+            return 'vendor-react';
+          }
+          if (id.includes('@tanstack/react-query') || id.includes('axios')) {
+            return 'vendor-query';
+          }
+          if (id.includes('@radix-ui')) {
+            return 'vendor-radix';
+          }
+        },
+      },
+    },
+  },
 });
