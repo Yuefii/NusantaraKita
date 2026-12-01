@@ -42,11 +42,11 @@ const SEARCH_ITEMS: SearchItem[] = [
     icon: <BookOpen className="h-4 w-4 text-blue-500" />,
   },
   {
-    id: 'paduan-instalasi',
+    id: 'panduan-instalasi',
     title: 'Panduan Instalasi & Self-Host',
     subtitle: 'Cara setup, clone, dan deploy API dengan Go atau Docker',
     category: 'Getting Started',
-    url: '/paduan-instalasi',
+    url: '/panduan-instalasi',
     badge: 'Guide',
     icon: <Terminal className="h-4 w-4 text-purple-500" />,
   },
