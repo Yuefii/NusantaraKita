@@ -82,6 +82,7 @@ const OverViewSelects = () => {
   const handleSelectKabKota = (kabkota: KabKotaApi) => {
     dispatch({ type: 'SET_KABKOTA', payload: kabkota });
     dispatch({ type: 'SET_KECAMATAN', payload: null });
+    dispatch({ type: 'SET_DESA', payload: null });
   };
   const handleOpenKabKota = () => {
     if (

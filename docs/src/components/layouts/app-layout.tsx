@@ -87,7 +87,7 @@ export default function AppLayout() {
                   Data Wilayah
                 </NavLink>
                 <NavLink
-                  to="/paduan-instalasi"
+                  to="/panduan-instalasi"
                   className={({ isActive }) =>
                     isActive
                       ? 'text-foreground font-semibold'

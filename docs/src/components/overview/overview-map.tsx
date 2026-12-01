@@ -88,9 +88,9 @@ const OverviewMap = () => {
         center={activePosition}
         zoom={zoomLevel}
       />
-      {geojsonLayers.map((layer, index) => (
+      {geojsonLayers.map((layer) => (
         <GeoJsonLayer
-          key={index}
+          key={layer.url}
           geojsonUrl={layer.url}
           colorHex={layer.color}
           weight={layer.weight}

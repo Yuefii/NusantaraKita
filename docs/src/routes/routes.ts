@@ -12,7 +12,7 @@ import Overview from '@/pages/overview';
 import { Provinsi } from '@/pages/provinsi';
 import { ReverseGeocodingApiDoc } from '@/pages/reverse-geocoding';
 import { SearchApiDoc } from '@/pages/search';
-import { createBrowserRouter } from 'react-router';
+import { createBrowserRouter, redirect } from 'react-router';
 
 export const routers = createBrowserRouter([
   {
@@ -22,7 +22,11 @@ export const routers = createBrowserRouter([
     children: [
       { path: '/', Component: Overview },
       { path: '/tentang-api', Component: AboutApi },
-      { path: '/paduan-instalasi', Component: InstallationGuide },
+      { path: '/panduan-instalasi', Component: InstallationGuide },
+      {
+        path: '/paduan-instalasi',
+        loader: () => redirect('/panduan-instalasi'),
+      },
       {
         path: '/api-documentation',
         children: [

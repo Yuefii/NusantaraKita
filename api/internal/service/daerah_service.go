@@ -102,33 +102,74 @@ func buildResponse[T any](data []T, limit, halaman, totalItem int, pagination bo
 	}, nil
 }
 
+func (s *DaerahService) getFromUpstash(ctx context.Context, cacheKey string) (json.RawMessage, bool) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("%s/get/%s", s.upstashURL, url.PathEscape(cacheKey)), nil)
+	if err != nil {
+		return nil, false
+	}
+	req.Header.Set("Authorization", "Bearer "+s.upstashToken)
+
+	resp, err := s.httpClient.Do(req)
+	if err != nil {
+		return nil, false
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, false
+	}
+
+	var upstashResp struct {
+		Result string `json:"result"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&upstashResp); err != nil || upstashResp.Result == "" {
+		return nil, false
+	}
+
+	return json.RawMessage(upstashResp.Result), true
+}
+
+func (s *DaerahService) setInUpstash(cacheKey string, result any) {
+	resultBytes, err := json.Marshal(result)
+	if err != nil {
+		return
+	}
+
+	// Upstash array format for POST: ["SET", "key", "value", "EX", seconds]
+	payload := []interface{}{"SET", cacheKey, string(resultBytes), "EX", 86400} // 24 hours
+	payloadBytes, _ := json.Marshal(payload)
+
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, s.upstashURL, bytes.NewBuffer(payloadBytes))
+	if err != nil {
+		return
+	}
+	req.Header.Set("Authorization", "Bearer "+s.upstashToken)
+	req.Header.Set("Content-Type", "application/json")
+
+	// Fire and forget
+	go func() {
+		postResp, postErr := s.httpClient.Do(req)
+		if postErr == nil {
+			postResp.Body.Close()
+		}
+	}()
+}
+
 // withCache is a generic helper to check Upstash cache first, fallback to in-memory, then call the fetcher if missing
 func (s *DaerahService) withCache(ctx context.Context, cacheKey string, fetcher func() (any, error)) (any, error) {
 	useRedis := s.upstashURL != "" && s.upstashToken != ""
 
 	// 1. Try to get from Upstash Redis
 	if useRedis {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("%s/get/%s", s.upstashURL, url.PathEscape(cacheKey)), nil)
-		if err == nil {
-			req.Header.Set("Authorization", "Bearer "+s.upstashToken)
-			resp, err := s.httpClient.Do(req)
-			if err == nil {
-				defer resp.Body.Close()
-				if resp.StatusCode == http.StatusOK {
-					var upstashResp struct {
-						Result string `json:"result"`
-					}
-					if err := json.NewDecoder(resp.Body).Decode(&upstashResp); err == nil && upstashResp.Result != "" {
-						return json.RawMessage(upstashResp.Result), nil
-					}
-				}
-			}
+		if raw, ok := s.getFromUpstash(ctx, cacheKey); ok {
+			s.localCache.Set(cacheKey, raw, cache.DefaultExpiration)
+			return raw, nil
 		}
-	} else {
-		// 1b. Try to get from Local Cache if Redis is not configured
-		if cached, found := s.localCache.Get(cacheKey); found {
-			return cached, nil
-		}
+	}
+
+	// 1b. Fallback to Local Cache when Redis is unconfigured, errors, or misses
+	if cached, found := s.localCache.Get(cacheKey); found {
+		return cached, nil
 	}
 
 	// 2. Fetch fresh data
@@ -137,31 +178,10 @@ func (s *DaerahService) withCache(ctx context.Context, cacheKey string, fetcher 
 		return nil, err
 	}
 
-	// 3. Store Data
+	// 3. Store in Local Cache (L1/fallback) and Upstash if configured
+	s.localCache.Set(cacheKey, result, cache.DefaultExpiration)
 	if useRedis {
-		// Store in Upstash
-		resultBytes, err := json.Marshal(result)
-		if err == nil {
-			// Upstash array format for POST: ["SET", "key", "value", "EX", seconds]
-			payload := []interface{}{"SET", cacheKey, string(resultBytes), "EX", 86400} // 24 hours
-			payloadBytes, _ := json.Marshal(payload)
-
-			req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, s.upstashURL, bytes.NewBuffer(payloadBytes))
-			if err == nil {
-				req.Header.Set("Authorization", "Bearer "+s.upstashToken)
-				req.Header.Set("Content-Type", "application/json")
-				// Fire and forget
-				go func() {
-					postResp, postErr := s.httpClient.Do(req)
-					if postErr == nil {
-						postResp.Body.Close()
-					}
-				}()
-			}
-		}
-	} else {
-		// Store in Local Cache
-		s.localCache.Set(cacheKey, result, cache.DefaultExpiration)
+		s.setInUpstash(cacheKey, result)
 	}
 
 	return result, nil
