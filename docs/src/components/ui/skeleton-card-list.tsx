@@ -1,4 +1,4 @@
-import { SkeletonCardItem } from './skelekton-card-item';
+import { SkeletonCardItem } from './skeleton-card-item';
 
 interface CardListSkeletonProps {
   count?: number;
