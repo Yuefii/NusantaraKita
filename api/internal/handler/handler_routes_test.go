@@ -249,6 +249,43 @@ func TestHandleReverseGeocodeRoute(t *testing.T) {
 		}
 	})
 
+	t.Run("GET /v2/reverse with NaN or Inf coordinates returns 400", func(t *testing.T) {
+		invalidCases := []struct {
+			name  string
+			query string
+		}{
+			{"lat NaN", "/v2/reverse?lat=NaN&lng=107.589"},
+			{"lng NaN", "/v2/reverse?lat=-6.874&lng=NaN"},
+			{"both NaN", "/v2/reverse?lat=NaN&lng=NaN"},
+			{"lat Inf", "/v2/reverse?lat=Inf&lng=107.589"},
+			{"lng +Inf", "/v2/reverse?lat=-6.874&lng=%2BInf"},
+			{"lat -Inf", "/v2/reverse?lat=-Inf&lng=107.589"},
+		}
+
+		for _, tc := range invalidCases {
+			t.Run(tc.name, func(t *testing.T) {
+				req := httptest.NewRequest(http.MethodGet, tc.query, nil)
+				w := httptest.NewRecorder()
+				mux.ServeHTTP(w, req)
+
+				if w.Code != http.StatusBadRequest {
+					t.Fatalf("expected status 400, got %d: %s", w.Code, w.Body.String())
+				}
+
+				var errResp errorResponse
+				if err := json.Unmarshal(w.Body.Bytes(), &errResp); err != nil {
+					t.Fatalf("failed to unmarshal JSON: %v", err)
+				}
+				if errResp.Error.Code != codeBadRequest {
+					t.Errorf("expected error code %q, got %q", codeBadRequest, errResp.Error.Code)
+				}
+				if errResp.Error.Message != "koordinat 'lat' atau 'lng' tidak valid" {
+					t.Errorf("unexpected error message: %q", errResp.Error.Message)
+				}
+			})
+		}
+	})
+
 	t.Run("GET /v2/reverse outside Indonesia returns 404", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "/v2/reverse?lat=51.5074&lng=-0.1278", nil)
 		w := httptest.NewRecorder()
