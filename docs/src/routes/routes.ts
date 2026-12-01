@@ -44,7 +44,7 @@ export const routers = createBrowserRouter([
           { path: 'desa-kelurahan', Component: DesaKelurahan },
         ],
       },
-      { path: '*', Component: NotFound },
+      { path: '*', Component: NotFound, handle: { isNotFound: true } },
     ],
   },
 ]);
