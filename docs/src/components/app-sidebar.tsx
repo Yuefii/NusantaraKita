@@ -20,7 +20,7 @@ const navMenus: NavMenuGroup[] = [
     items: [
       { title: 'Overview', url: '/' },
       { title: 'Tentang API', url: '/tentang-api' },
-      { title: 'Panduan Instalasi', url: '/paduan-instalasi' },
+      { title: 'Panduan Instalasi', url: '/panduan-instalasi' },
     ],
   },
   {
