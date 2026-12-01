@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -364,7 +365,10 @@ func (h *Handler) handleReverseGeocode(w http.ResponseWriter, r *http.Request) {
 
 	lat, errLat := strconv.ParseFloat(latStr, 64)
 	lng, errLng := strconv.ParseFloat(lngStr, 64)
-	if errLat != nil || errLng != nil || lat < -90 || lat > 90 || lng < -180 || lng > 180 {
+	if errLat != nil || errLng != nil ||
+		math.IsNaN(lat) || math.IsInf(lat, 0) ||
+		math.IsNaN(lng) || math.IsInf(lng, 0) ||
+		lat < -90 || lat > 90 || lng < -180 || lng > 180 {
 		writeError(w, http.StatusBadRequest, service.ErrBadRequest, codeBadRequest, "koordinat 'lat' atau 'lng' tidak valid")
 		return
 	}
