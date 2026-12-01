@@ -17,9 +17,9 @@ export const NotFound = () => {
   }, []);
 
   return (
-    <section
+    <main
       aria-labelledby="not-found-title"
-      className="flex min-h-[65vh] w-full items-center justify-center py-8"
+      className="bg-background text-foreground flex min-h-dvh w-full items-center justify-center px-4 py-8"
     >
       <div className="border-border/80 bg-card/40 relative flex w-full max-w-xl flex-col items-center overflow-hidden rounded-xl border px-6 py-14 text-center shadow-2xs sm:px-10 sm:py-16">
         <div
@@ -84,6 +84,6 @@ export const NotFound = () => {
           </div>
         </div>
       </div>
-    </section>
+    </main>
   );
 };

@@ -12,17 +12,12 @@ import { cn } from '@/lib/utils';
 import { Menu, Search } from 'lucide-react';
 import { useState } from 'react';
 import { FaGithub } from 'react-icons/fa';
-import { Link, NavLink, Outlet, useLocation, useMatches } from 'react-router';
+import { Link, NavLink, Outlet, useLocation } from 'react-router';
 
 /** Application layout with modern full-width header, docs sidebar, in-page breadcrumb, and TOC ala nextjs.org/docs. */
 export default function AppLayout() {
   const [searchOpen, setSearchOpen] = useState(false);
   const location = useLocation();
-  const matches = useMatches();
-  const isNotFound = matches.some(
-    (match) =>
-      (match.handle as { isNotFound?: boolean } | undefined)?.isNotFound,
-  );
 
   return (
     <SidebarProvider defaultOpen={true}>
@@ -163,9 +158,7 @@ export default function AppLayout() {
                       : 'max-w-4xl',
                 )}
               >
-                {location.pathname !== '/' && !isNotFound && (
-                  <InPageBreadcrumbs />
-                )}
+                {location.pathname !== '/' && <InPageBreadcrumbs />}
                 <Outlet />
                 <div className="pt-4 pb-10">
                   <DocsPagination />
