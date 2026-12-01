@@ -1,7 +1,7 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { Link, useLocation } from 'react-router';
 
-export const DOCS_PAGES = [
+const DOCS_PAGES = [
   { title: 'Overview', url: '/' },
   { title: 'Tentang API', url: '/tentang-api' },
   { title: 'Panduan Instalasi', url: '/paduan-instalasi' },

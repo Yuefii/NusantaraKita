@@ -1,7 +1,7 @@
 import OverviewMap from '@/components/overview/overview-map';
 import OverViewSelects from '@/components/overview/overview-selects';
 import EndpointUrl from '@/components/ui/endpoint-url';
-import { useOverview } from '@/context/overview-provider';
+import { useOverview } from '@/context/overview-context';
 import 'leaflet/dist/leaflet.css';
 import { ArrowRight, Compass, FileCode, Sparkles } from 'lucide-react';
 import { Link } from 'react-router';

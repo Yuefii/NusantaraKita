@@ -1,9 +1,9 @@
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { CardList } from '@/components/ui/card-list';
-import { useResponseType } from '@/components/ui/response-type';
-import { CardListSkeleton } from '@/components/ui/skelekton-card-list';
-import SkeletonTable from '@/components/ui/skelekton-table';
 import { Skeleton } from '@/components/ui/skeleton';
+import { CardListSkeleton } from '@/components/ui/skeleton-card-list';
+import SkeletonTable from '@/components/ui/skeleton-table';
+import { useResponseType } from '@/context/response-type-context';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { Globe } from 'lucide-react';
 import { useMemo } from 'react';

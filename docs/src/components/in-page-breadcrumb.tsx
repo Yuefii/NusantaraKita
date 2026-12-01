@@ -1,4 +1,4 @@
-import { formatBreadcrumb } from '@/utils/formate-breadcrumb';
+import { formatBreadcrumb } from '@/utils/format-breadcrumb';
 import { ChevronRight } from 'lucide-react';
 import React from 'react';
 import { Link, useLocation } from 'react-router';

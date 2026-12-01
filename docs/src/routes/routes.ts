@@ -5,7 +5,7 @@ import { GetDesaKelurahan } from '@/pages/get-desa-kelurahan';
 import { GetKabupatenKota } from '@/pages/get-kabupaten-kota';
 import { GetKecamatan } from '@/pages/get-kecamatan';
 import { GetProvinsi } from '@/pages/get-provinsi';
-import { InstalationGuide } from '@/pages/instalation-guide';
+import { InstallationGuide } from '@/pages/installation-guide';
 import { KabupatenKota } from '@/pages/kabupaten-kota';
 import { Kecamatan } from '@/pages/kecamatan';
 import Overview from '@/pages/overview';
@@ -22,7 +22,7 @@ export const routers = createBrowserRouter([
     children: [
       { path: '/', Component: Overview },
       { path: '/tentang-api', Component: AboutApi },
-      { path: '/paduan-instalasi', Component: InstalationGuide },
+      { path: '/paduan-instalasi', Component: InstallationGuide },
       {
         path: '/api-documentation',
         children: [

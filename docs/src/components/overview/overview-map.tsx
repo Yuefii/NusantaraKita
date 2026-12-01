@@ -1,4 +1,4 @@
-import { useOverview, type MapState } from '@/context/overview-provider';
+import { useOverview, type MapState } from '@/context/overview-context';
 import { cn } from '@/lib/utils';
 import { useMemo } from 'react';
 import { MapContainer, Marker, Popup, TileLayer } from 'react-leaflet';
