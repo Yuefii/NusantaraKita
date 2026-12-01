@@ -1,12 +1,13 @@
 import { Button } from '@/components/ui/button';
-import { FileCode, FileQuestion, Home } from 'lucide-react';
+import { ArrowLeft, FileQuestion, Home } from 'lucide-react';
 import { useEffect } from 'react';
-import { Link, useLocation } from 'react-router';
+import { Link, useLocation, useNavigate } from 'react-router';
 
 const NOT_FOUND_TITLE = '404 - Halaman Tidak Ditemukan | Nusantara Kita';
 
 export const NotFound = () => {
   const location = useLocation();
+  const navigate = useNavigate();
 
   useEffect(() => {
     const previousTitle = document.title;
@@ -15,6 +16,14 @@ export const NotFound = () => {
       document.title = previousTitle;
     };
   }, []);
+
+  const handleGoBack = () => {
+    if (window.history.state?.idx > 0) {
+      navigate(-1);
+      return;
+    }
+    navigate('/');
+  };
 
   return (
     <main
@@ -59,26 +68,28 @@ export const NotFound = () => {
           </p>
 
           <div className="flex flex-wrap items-center justify-center gap-3 pt-3">
-            <Button asChild>
-              <Link to="/">
-                <Home
-                  aria-hidden="true"
-                  className="h-4 w-4"
-                />
-                <span>Kembali ke Halaman Utama</span>
-              </Link>
+            <Button
+              type="button"
+              onClick={handleGoBack}
+              className="cursor-pointer"
+            >
+              <ArrowLeft
+                aria-hidden="true"
+                className="h-4 w-4"
+              />
+              <span>Kembali</span>
             </Button>
 
             <Button
               asChild
               variant="outline"
             >
-              <Link to="/api-documentation/get-provinsi">
-                <FileCode
+              <Link to="/">
+                <Home
                   aria-hidden="true"
                   className="h-4 w-4"
                 />
-                <span>Lihat Dokumentasi API</span>
+                <span>Halaman Utama</span>
               </Link>
             </Button>
           </div>
