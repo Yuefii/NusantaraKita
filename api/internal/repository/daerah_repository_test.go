@@ -2,6 +2,11 @@ package repository
 
 import (
 	"context"
+	"database/sql/driver"
+	"errors"
+	"fmt"
+	"nusantarakita/internal/model"
+	"regexp"
 	"testing"
 
 	"github.com/DATA-DOG/go-sqlmock"
@@ -23,7 +28,7 @@ func TestGetProvinsi(t *testing.T) {
 			AddRow("11", "ACEH", 4.695135, 96.749399).
 			AddRow("12", "SUMATERA UTARA", 2.115355, 99.545097)
 
-		mock.ExpectQuery("^SELECT kode, nama, lat, lng FROM nk_provinsi$").WillReturnRows(rows)
+		mock.ExpectQuery("^SELECT kode, nama, lat, lng FROM nk_provinsi ORDER BY kode ASC$").WillReturnRows(rows)
 
 		provs, total, err := repo.GetProvinsi(context.Background(), 10, 0, false)
 		if err != nil {
@@ -52,7 +57,7 @@ func TestGetProvinsi(t *testing.T) {
 
 		dataRows := sqlmock.NewRows([]string{"kode", "nama", "lat", "lng"}).
 			AddRow("31", "DKI JAKARTA", -6.175110, 106.827153)
-		mock.ExpectQuery("^SELECT kode, nama, lat, lng FROM nk_provinsi LIMIT \\$1 OFFSET \\$2$").
+		mock.ExpectQuery("^SELECT kode, nama, lat, lng FROM nk_provinsi ORDER BY kode ASC LIMIT \\$1 OFFSET \\$2$").
 			WithArgs(10, 0).
 			WillReturnRows(dataRows)
 
@@ -235,4 +240,212 @@ func TestReverseGeocode(t *testing.T) {
 			t.Errorf("expected 123.46, got %f", res.JarakMeter)
 		}
 	})
+}
+
+func TestListQueriesOrderByKode(t *testing.T) {
+	type listFunc func(repo *DaerahRepository) error
+
+	cases := []struct {
+		name    string
+		query   string
+		args    []driver.Value
+		columns []string
+		call    listFunc
+	}{
+		{"GetProvinsi", "FROM nk_provinsi", nil, []string{"kode", "nama", "lat", "lng"},
+			func(r *DaerahRepository) error {
+				_, _, err := r.GetProvinsi(context.Background(), 10, 20, true)
+				return err
+			}},
+		{"GetKabKota", "FROM nk_kabupaten_kota", nil, []string{"kode", "nama", "lat", "lng", "kode_provinsi"},
+			func(r *DaerahRepository) error {
+				_, _, err := r.GetKabKota(context.Background(), 10, 20, true)
+				return err
+			}},
+		{"GetKabKotaByProvinsi", "FROM nk_kabupaten_kota WHERE kode_provinsi = \\$1", []driver.Value{"32"}, []string{"kode", "nama", "lat", "lng", "kode_provinsi"},
+			func(r *DaerahRepository) error {
+				_, _, err := r.GetKabKotaByProvinsi(context.Background(), "32", 10, 20, true)
+				return err
+			}},
+		{"GetKecamatan", "FROM nk_kecamatan", nil, []string{"kode", "nama", "lat", "lng", "kode_kabupaten_kota"},
+			func(r *DaerahRepository) error {
+				_, _, err := r.GetKecamatan(context.Background(), 10, 20, true)
+				return err
+			}},
+		{"GetKecamatanByKabKota", "FROM nk_kecamatan WHERE kode_kabupaten_kota = \\$1", []driver.Value{"32.01"}, []string{"kode", "nama", "lat", "lng", "kode_kabupaten_kota"},
+			func(r *DaerahRepository) error {
+				_, _, err := r.GetKecamatanByKabKota(context.Background(), "32.01", 10, 20, true)
+				return err
+			}},
+		{"GetDesaKelurahan", "FROM nk_desa_kelurahan", nil, []string{"kode", "nama", "lat", "lng", "kode_kecamatan", "kode_pos"},
+			func(r *DaerahRepository) error {
+				_, _, err := r.GetDesaKelurahan(context.Background(), 10, 20, true)
+				return err
+			}},
+		{"GetDesaKelurahanByKecamatan", "FROM nk_desa_kelurahan WHERE kode_kecamatan = \\$1", []driver.Value{"32.01.01"}, []string{"kode", "nama", "lat", "lng", "kode_kecamatan", "kode_pos"},
+			func(r *DaerahRepository) error {
+				_, _, err := r.GetDesaKelurahanByKecamatan(context.Background(), "32.01.01", 10, 20, true)
+				return err
+			}},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			db, mock, err := sqlmock.New()
+			if err != nil {
+				t.Fatalf("failed to open sqlmock database: %s", err)
+			}
+			defer db.Close()
+			mock.MatchExpectationsInOrder(false)
+
+			repo := NewDaerahRepository(db)
+			n := len(tc.args)
+			mock.ExpectQuery("^SELECT COUNT\\(\\*\\) " + tc.query + "$").
+				WithArgs(tc.args...).
+				WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
+			// Pages must come from a fixed order, so ORDER BY comes before LIMIT and OFFSET.
+			dataQuery := fmt.Sprintf("^SELECT .* %s ORDER BY kode ASC LIMIT \\$%d OFFSET \\$%d$", tc.query, n+1, n+2)
+			mock.ExpectQuery(dataQuery).
+				WithArgs(append(append([]driver.Value{}, tc.args...), 10, 20)...).
+				WillReturnRows(sqlmock.NewRows(tc.columns))
+
+			if err := tc.call(repo); err != nil {
+				t.Fatalf("expected no error, got %v", err)
+			}
+			if err := mock.ExpectationsWereMet(); err != nil {
+				t.Errorf("unmet expectations: %v", err)
+			}
+		})
+	}
+}
+
+func TestFetchPaginatedDataRowsErr(t *testing.T) {
+	errIter := errors.New("connection reset during iteration")
+
+	t.Run("without pagination", func(t *testing.T) {
+		db, mock, err := sqlmock.New()
+		if err != nil {
+			t.Fatalf("failed to open sqlmock database: %s", err)
+		}
+		defer db.Close()
+
+		repo := NewDaerahRepository(db)
+		rows := sqlmock.NewRows([]string{"kode", "nama", "lat", "lng"}).
+			AddRow("11", "ACEH", 4.695135, 96.749399).
+			AddRow("12", "SUMATERA UTARA", 2.115355, 99.545097).
+			RowError(1, errIter)
+		mock.ExpectQuery("^SELECT kode, nama, lat, lng FROM nk_provinsi ORDER BY kode ASC$").WillReturnRows(rows)
+
+		provs, total, err := repo.GetProvinsi(context.Background(), 10, 0, false)
+		if !errors.Is(err, errIter) {
+			t.Fatalf("expected iteration error %v, got %v", errIter, err)
+		}
+		if provs != nil || total != 0 {
+			t.Errorf("expected no data on error, got %d items, total %d", len(provs), total)
+		}
+	})
+
+	t.Run("with pagination", func(t *testing.T) {
+		db, mock, err := sqlmock.New()
+		if err != nil {
+			t.Fatalf("failed to open sqlmock database: %s", err)
+		}
+		defer db.Close()
+		mock.MatchExpectationsInOrder(false)
+
+		repo := NewDaerahRepository(db)
+		dataQuery := "^SELECT kode, nama, lat, lng FROM nk_provinsi ORDER BY kode ASC LIMIT \\$1 OFFSET \\$2$"
+
+		// A first successful call caches the COUNT result, so the failing call
+		// below only runs the data query and its error is reported deterministically.
+		mock.ExpectQuery("^SELECT COUNT\\(\\*\\) FROM nk_provinsi$").
+			WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(38))
+		mock.ExpectQuery(dataQuery).
+			WithArgs(10, 0).
+			WillReturnRows(sqlmock.NewRows([]string{"kode", "nama", "lat", "lng"}).
+				AddRow("11", "ACEH", 4.695135, 96.749399))
+		if _, _, err := repo.GetProvinsi(context.Background(), 10, 0, true); err != nil {
+			t.Fatalf("expected no error on first call, got %v", err)
+		}
+
+		rows := sqlmock.NewRows([]string{"kode", "nama", "lat", "lng"}).
+			AddRow("11", "ACEH", 4.695135, 96.749399).
+			AddRow("12", "SUMATERA UTARA", 2.115355, 99.545097).
+			RowError(1, errIter)
+		mock.ExpectQuery(dataQuery).
+			WithArgs(10, 0).
+			WillReturnRows(rows)
+
+		provs, total, err := repo.GetProvinsi(context.Background(), 10, 0, true)
+		if !errors.Is(err, errIter) {
+			t.Fatalf("expected iteration error %v, got %v", errIter, err)
+		}
+		if provs != nil || total != 0 {
+			t.Errorf("expected no data on error, got %d items, total %d", len(provs), total)
+		}
+		if err := mock.ExpectationsWereMet(); err != nil {
+			t.Errorf("unmet expectations: %v", err)
+		}
+	})
+}
+
+func TestDesaListsCoalescePostalCodes(t *testing.T) {
+	for _, filtered := range []bool{false, true} {
+		for _, paginated := range []bool{false, true} {
+			t.Run(fmt.Sprintf("filtered=%t/paginated=%t", filtered, paginated), func(t *testing.T) {
+				db, mock, err := sqlmock.New()
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer db.Close()
+				mock.MatchExpectationsInOrder(false)
+				repo := NewDaerahRepository(db)
+				query := "SELECT kode, nama, lat, lng, kode_kecamatan, COALESCE(kode_pos, '') FROM nk_desa_kelurahan"
+				count := "SELECT COUNT(*) FROM nk_desa_kelurahan"
+				var args []driver.Value
+				if filtered {
+					query += " WHERE kode_kecamatan = $1"
+					count += " WHERE kode_kecamatan = $1"
+					args = append(args, "32.01.01")
+				}
+				if paginated {
+					mock.ExpectQuery(regexp.QuoteMeta(count)).WithArgs(args...).WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(2))
+				}
+				query += " ORDER BY kode ASC"
+				if paginated {
+					query += fmt.Sprintf(" LIMIT $%d OFFSET $%d", len(args)+1, len(args)+2)
+					args = append(args, 10, 20)
+				}
+				// sqlmock does not evaluate SQL: the empty string represents PostgreSQL's
+				// COALESCE result for a NULL postal code. Require that expression above.
+				rows := sqlmock.NewRows([]string{"kode", "nama", "lat", "lng", "kode_kecamatan", "kode_pos"}).
+					AddRow("32.01.01.1001", "Example A", -6.0, 106.0, "32.01.01", "").
+					AddRow("32.01.01.1002", "Example B", -6.1, 106.1, "32.01.01", "12345")
+				mock.ExpectQuery("^" + regexp.QuoteMeta(query) + "$").WithArgs(args...).WillReturnRows(rows)
+				var result []model.DesaKelurahan
+				var total int
+				if filtered {
+					result, total, err = repo.GetDesaKelurahanByKecamatan(context.Background(), "32.01.01", 10, 20, paginated)
+				} else {
+					result, total, err = repo.GetDesaKelurahan(context.Background(), 10, 20, paginated)
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(result) != 2 || result[0].KodePos != "" || result[1].KodePos != "12345" {
+					t.Fatalf("unexpected postal codes: %+v", result)
+				}
+				wantTotal := 0
+				if paginated {
+					wantTotal = 2
+				}
+				if total != wantTotal {
+					t.Errorf("total = %d, want %d", total, wantTotal)
+				}
+				if err := mock.ExpectationsWereMet(); err != nil {
+					t.Fatal(err)
+				}
+			})
+		}
+	}
 }

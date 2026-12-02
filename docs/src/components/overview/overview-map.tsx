@@ -1,4 +1,4 @@
-import { useOverview, type MapState } from '@/context/overview-provider';
+import { useOverview, type MapState } from '@/context/overview-context';
 import { cn } from '@/lib/utils';
 import { useMemo } from 'react';
 import { MapContainer, Marker, Popup, TileLayer } from 'react-leaflet';
@@ -88,9 +88,9 @@ const OverviewMap = () => {
         center={activePosition}
         zoom={zoomLevel}
       />
-      {geojsonLayers.map((layer, index) => (
+      {geojsonLayers.map((layer) => (
         <GeoJsonLayer
-          key={index}
+          key={layer.url}
           geojsonUrl={layer.url}
           colorHex={layer.color}
           weight={layer.weight}

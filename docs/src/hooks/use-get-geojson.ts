@@ -1,4 +1,4 @@
-import { validateAndFixGeoJson } from '@/utils/fotmat-geojson';
+import { validateAndFixGeoJson } from '@/utils/format-geojson';
 import { useQuery } from '@tanstack/react-query';
 import axios from 'axios';
 import type { MultiPolygon } from 'geojson';

@@ -35,7 +35,7 @@ func TestHandleProvinsi(t *testing.T) {
 		dataRows := sqlmock.NewRows([]string{"kode", "nama", "lat", "lng"}).
 			AddRow("31", "DKI JAKARTA", -6.175, 106.827).
 			AddRow("32", "JAWA BARAT", -6.920, 107.604)
-		mock.ExpectQuery("^SELECT kode, nama, lat, lng FROM nk_provinsi LIMIT \\$1 OFFSET \\$2$").
+		mock.ExpectQuery("^SELECT kode, nama, lat, lng FROM nk_provinsi ORDER BY kode ASC LIMIT \\$1 OFFSET \\$2$").
 			WithArgs(10, 0).
 			WillReturnRows(dataRows)
 
@@ -99,7 +99,7 @@ func TestHandleProvinsi(t *testing.T) {
 		mock.ExpectQuery("^SELECT COUNT\\(\\*\\) FROM nk_provinsi$").WillReturnRows(countRows)
 
 		dataRows := sqlmock.NewRows([]string{"kode", "nama", "lat", "lng"}) // Empty
-		mock.ExpectQuery("^SELECT kode, nama, lat, lng FROM nk_provinsi LIMIT \\$1 OFFSET \\$2$").
+		mock.ExpectQuery("^SELECT kode, nama, lat, lng FROM nk_provinsi ORDER BY kode ASC LIMIT \\$1 OFFSET \\$2$").
 			WithArgs(10, 0).
 			WillReturnRows(dataRows)
 
@@ -246,6 +246,43 @@ func TestHandleReverseGeocodeRoute(t *testing.T) {
 
 		if w.Code != http.StatusBadRequest {
 			t.Errorf("expected status 400, got %d", w.Code)
+		}
+	})
+
+	t.Run("GET /v2/reverse with NaN or Inf coordinates returns 400", func(t *testing.T) {
+		invalidCases := []struct {
+			name  string
+			query string
+		}{
+			{"lat NaN", "/v2/reverse?lat=NaN&lng=107.589"},
+			{"lng NaN", "/v2/reverse?lat=-6.874&lng=NaN"},
+			{"both NaN", "/v2/reverse?lat=NaN&lng=NaN"},
+			{"lat Inf", "/v2/reverse?lat=Inf&lng=107.589"},
+			{"lng +Inf", "/v2/reverse?lat=-6.874&lng=%2BInf"},
+			{"lat -Inf", "/v2/reverse?lat=-Inf&lng=107.589"},
+		}
+
+		for _, tc := range invalidCases {
+			t.Run(tc.name, func(t *testing.T) {
+				req := httptest.NewRequest(http.MethodGet, tc.query, nil)
+				w := httptest.NewRecorder()
+				mux.ServeHTTP(w, req)
+
+				if w.Code != http.StatusBadRequest {
+					t.Fatalf("expected status 400, got %d: %s", w.Code, w.Body.String())
+				}
+
+				var errResp errorResponse
+				if err := json.Unmarshal(w.Body.Bytes(), &errResp); err != nil {
+					t.Fatalf("failed to unmarshal JSON: %v", err)
+				}
+				if errResp.Error.Code != codeBadRequest {
+					t.Errorf("expected error code %q, got %q", codeBadRequest, errResp.Error.Code)
+				}
+				if errResp.Error.Message != "koordinat 'lat' atau 'lng' tidak valid" {
+					t.Errorf("unexpected error message: %q", errResp.Error.Message)
+				}
+			})
 		}
 	})
 

@@ -5,8 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"math"
 	"net/http"
 	"strconv"
+	"strings"
+	"unicode/utf8"
 
 	"nusantarakita/internal/service"
 )
@@ -44,7 +47,30 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v2/provinsi/{kode}/kab-kota", h.handleKabKotaByProvinsi)
 	mux.HandleFunc("GET /v2/kab-kota/{kode}/kecamatan", h.handleKecamatanByKabKota)
 	mux.HandleFunc("GET /v2/kecamatan/{kode}/desa-kel", h.handleDesaKelByKecamatan)
+
+	// Fallback for every request no other pattern matches, so that unknown
+	// paths and wrong methods also get a JSON error instead of Go's plain text.
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		handleUnmatched(mux, w, r)
+	})
 }
+
+// handleUnmatched answers 405 when the path exists for GET (and so HEAD) and
+// 404 otherwise. Routes registered on mux later, such as /health, count too.
+func handleUnmatched(mux *http.ServeMux, w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		probe := r.Clone(r.Context())
+		probe.Method = http.MethodGet
+		if _, pattern := mux.Handler(probe); pattern != "" && pattern != "/" {
+			w.Header().Set("Allow", "GET, HEAD")
+			writeError(w, http.StatusMethodNotAllowed, errMethodNotAllowed, codeMethodNotAllowed, "Metode tidak diizinkan")
+			return
+		}
+	}
+	writeError(w, http.StatusNotFound, service.ErrNotFound, codeNotFound, "Endpoint tidak ditemukan")
+}
+
+var errMethodNotAllowed = errors.New("method not allowed")
 
 type queryParams struct {
 	limit      int
@@ -82,15 +108,18 @@ func parseQueryParams(r *http.Request) queryParams {
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(v)
+	if err := json.NewEncoder(w).Encode(v); err != nil {
+		slog.Error("failed to encode JSON response", "error", err, "status", status)
+	}
 }
 
 // Error codes returned in the "error.code" field.
 const (
-	codeNotFound       = "NOT_FOUND"
-	codeBadRequest     = "BAD_REQUEST"
-	codePageOutOfRange = "PAGE_OUT_OF_RANGE"
-	codeInternalError  = "INTERNAL_ERROR"
+	codeNotFound         = "NOT_FOUND"
+	codeBadRequest       = "BAD_REQUEST"
+	codeMethodNotAllowed = "METHOD_NOT_ALLOWED"
+	codePageOutOfRange   = "PAGE_OUT_OF_RANGE"
+	codeInternalError    = "INTERNAL_ERROR"
 )
 
 type errorBody struct {
@@ -107,11 +136,7 @@ func writeError(w http.ResponseWriter, status int, err error, code, message stri
 	writeJSON(w, status, errorResponse{Error: errorBody{Code: code, Message: message}})
 }
 
-// handleWithService is a DRY helper to parse params, call service, and handle standard errors/responses
-func (h *Handler) handleWithService(w http.ResponseWriter, r *http.Request, svcCall func(ctx context.Context, p queryParams) (any, error)) {
-	params := parseQueryParams(r)
-
-	resp, err := svcCall(r.Context(), params)
+func (h *Handler) writeServiceResult(w http.ResponseWriter, resp any, err error) {
 	if err != nil {
 		if errors.Is(err, service.ErrNotFound) {
 			writeError(w, http.StatusNotFound, err, codeNotFound, err.Error())
@@ -129,6 +154,19 @@ func (h *Handler) handleWithService(w http.ResponseWriter, r *http.Request, svcC
 	}
 
 	writeJSON(w, http.StatusOK, resp)
+}
+
+// handleWithService is a DRY helper to parse params, call service, and handle standard errors/responses
+func (h *Handler) handleWithService(w http.ResponseWriter, r *http.Request, svcCall func(ctx context.Context, p queryParams) (any, error)) {
+	params := parseQueryParams(r)
+	resp, err := svcCall(r.Context(), params)
+	h.writeServiceResult(w, resp, err)
+}
+
+// handleDetail is a DRY helper to call a detail service method and handle standard errors/responses
+func (h *Handler) handleDetail(w http.ResponseWriter, r *http.Request, svcCall func(ctx context.Context) (any, error)) {
+	resp, err := svcCall(r.Context())
+	h.writeServiceResult(w, resp, err)
 }
 
 // ---------------- Dispatcher for Two-Segment Routes ----------------
@@ -176,16 +214,9 @@ func (h *Handler) handleProvinsi(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleProvinsiByKode(w http.ResponseWriter, r *http.Request, kode string) {
-	resp, err := h.svc.GetProvinsiByKode(r.Context(), kode)
-	if err != nil {
-		if errors.Is(err, service.ErrNotFound) {
-			writeError(w, http.StatusNotFound, err, codeNotFound, err.Error())
-			return
-		}
-		writeError(w, http.StatusInternalServerError, err, codeInternalError, "Terjadi kesalahan pada server")
-		return
-	}
-	writeJSON(w, http.StatusOK, resp)
+	h.handleDetail(w, r, func(ctx context.Context) (any, error) {
+		return h.svc.GetProvinsiByKode(ctx, kode)
+	})
 }
 
 // ---------------- Kabupaten / Kota ----------------
@@ -196,16 +227,9 @@ func (h *Handler) handleKabKota(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleKabKotaByKode(w http.ResponseWriter, r *http.Request, kode string) {
-	resp, err := h.svc.GetKabKotaByKode(r.Context(), kode)
-	if err != nil {
-		if errors.Is(err, service.ErrNotFound) {
-			writeError(w, http.StatusNotFound, err, codeNotFound, err.Error())
-			return
-		}
-		writeError(w, http.StatusInternalServerError, err, codeInternalError, "Terjadi kesalahan pada server")
-		return
-	}
-	writeJSON(w, http.StatusOK, resp)
+	h.handleDetail(w, r, func(ctx context.Context) (any, error) {
+		return h.svc.GetKabKotaByKode(ctx, kode)
+	})
 }
 
 func (h *Handler) handleKabKotaByProvinsiWithKode(w http.ResponseWriter, r *http.Request, kodeProv string) {
@@ -230,16 +254,9 @@ func (h *Handler) handleKecamatan(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleKecamatanByKode(w http.ResponseWriter, r *http.Request, kode string) {
-	resp, err := h.svc.GetKecamatanByKode(r.Context(), kode)
-	if err != nil {
-		if errors.Is(err, service.ErrNotFound) {
-			writeError(w, http.StatusNotFound, err, codeNotFound, err.Error())
-			return
-		}
-		writeError(w, http.StatusInternalServerError, err, codeInternalError, "Terjadi kesalahan pada server")
-		return
-	}
-	writeJSON(w, http.StatusOK, resp)
+	h.handleDetail(w, r, func(ctx context.Context) (any, error) {
+		return h.svc.GetKecamatanByKode(ctx, kode)
+	})
 }
 
 func (h *Handler) handleKecamatanByKabKotaWithKode(w http.ResponseWriter, r *http.Request, kodeKab string) {
@@ -264,16 +281,9 @@ func (h *Handler) handleDesaKel(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleDesaKelByKode(w http.ResponseWriter, r *http.Request, kode string) {
-	resp, err := h.svc.GetDesaKelurahanByKode(r.Context(), kode)
-	if err != nil {
-		if errors.Is(err, service.ErrNotFound) {
-			writeError(w, http.StatusNotFound, err, codeNotFound, err.Error())
-			return
-		}
-		writeError(w, http.StatusInternalServerError, err, codeInternalError, "Terjadi kesalahan pada server")
-		return
-	}
-	writeJSON(w, http.StatusOK, resp)
+	h.handleDetail(w, r, func(ctx context.Context) (any, error) {
+		return h.svc.GetDesaKelurahanByKode(ctx, kode)
+	})
 }
 
 func (h *Handler) handleDesaKelByKecamatanWithKode(w http.ResponseWriter, r *http.Request, kodeKec string) {
@@ -292,8 +302,8 @@ func (h *Handler) handleDesaKelByKecamatan(w http.ResponseWriter, r *http.Reques
 
 // ---------------- Search / Autocomplete ----------------
 func (h *Handler) handleSearch(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query().Get("q")
-	if len(q) < 2 {
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	if utf8.RuneCountInString(q) < 2 {
 		writeError(w, http.StatusBadRequest, service.ErrQueryTooShort, codeBadRequest, "parameter 'q' minimal 2 karakter")
 		return
 	}
@@ -303,6 +313,11 @@ func (h *Handler) handleSearch(w http.ResponseWriter, r *http.Request) {
 
 	resp, err := h.svc.SearchWilayah(r.Context(), q, tipe, params.limit, params.halaman, params.pagination)
 	if err != nil {
+		if errors.Is(err, service.ErrQueryTooShort) || errors.Is(err, service.ErrBadRequest) {
+			writeError(w, http.StatusBadRequest, err, codeBadRequest, err.Error())
+			return
+		}
+
 		if errors.Is(err, service.ErrNotFound) {
 			writeError(w, http.StatusNotFound, err, codeNotFound, err.Error())
 			return
@@ -333,7 +348,10 @@ func (h *Handler) handleReverseGeocode(w http.ResponseWriter, r *http.Request) {
 
 	lat, errLat := strconv.ParseFloat(latStr, 64)
 	lng, errLng := strconv.ParseFloat(lngStr, 64)
-	if errLat != nil || errLng != nil || lat < -90 || lat > 90 || lng < -180 || lng > 180 {
+	if errLat != nil || errLng != nil ||
+		math.IsNaN(lat) || math.IsInf(lat, 0) ||
+		math.IsNaN(lng) || math.IsInf(lng, 0) ||
+		lat < -90 || lat > 90 || lng < -180 || lng > 180 {
 		writeError(w, http.StatusBadRequest, service.ErrBadRequest, codeBadRequest, "koordinat 'lat' atau 'lng' tidak valid")
 		return
 	}

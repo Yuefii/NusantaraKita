@@ -1,19 +1,5 @@
 import AppLayout from '@/components/layouts/app-layout';
-import AboutApi from '@/pages/about-api';
-import { DesaKelurahan } from '@/pages/desa-kelurahan';
-import { GetDesaKelurahan } from '@/pages/get-desa-kelurahan';
-import { GetKabupatenKota } from '@/pages/get-kabupaten-kota';
-import { GetKecamatan } from '@/pages/get-kecamatan';
-import { GetProvinsi } from '@/pages/get-provinsi';
-import { InstalationGuide } from '@/pages/instalation-guide';
-import { KabupatenKota } from '@/pages/kabupaten-kota';
-import { Kecamatan } from '@/pages/kecamatan';
-import { NotFound } from '@/pages/not-found';
-import Overview from '@/pages/overview';
-import { Provinsi } from '@/pages/provinsi';
-import { ReverseGeocodingApiDoc } from '@/pages/reverse-geocoding';
-import { SearchApiDoc } from '@/pages/search';
-import { createBrowserRouter } from 'react-router';
+import { createBrowserRouter, redirect } from 'react-router';
 
 export const routers = createBrowserRouter([
   {
@@ -21,30 +7,108 @@ export const routers = createBrowserRouter([
     Component: AppLayout,
     // loader: loadRootData,
     children: [
-      { path: '/', Component: Overview },
-      { path: '/tentang-api', Component: AboutApi },
-      { path: '/paduan-instalasi', Component: InstalationGuide },
+      {
+        path: '/',
+        lazy: async () => ({
+          Component: (await import('@/pages/overview')).default,
+        }),
+      },
+      {
+        path: '/tentang-api',
+        lazy: async () => ({
+          Component: (await import('@/pages/about-api')).default,
+        }),
+      },
+      {
+        path: '/panduan-instalasi',
+        lazy: async () => ({
+          Component: (await import('@/pages/installation-guide'))
+            .InstallationGuide,
+        }),
+      },
+      {
+        path: '/paduan-instalasi',
+        loader: () => redirect('/panduan-instalasi'),
+      },
       {
         path: '/api-documentation',
         children: [
-          { path: 'get-provinsi', Component: GetProvinsi },
-          { path: 'get-kabupaten-kota', Component: GetKabupatenKota },
-          { path: 'get-kecamatan', Component: GetKecamatan },
-          { path: 'get-desa-kelurahan', Component: GetDesaKelurahan },
-          { path: 'search', Component: SearchApiDoc },
-          { path: 'reverse-geocoding', Component: ReverseGeocodingApiDoc },
+          {
+            path: 'get-provinsi',
+            lazy: async () => ({
+              Component: (await import('@/pages/get-provinsi')).GetProvinsi,
+            }),
+          },
+          {
+            path: 'get-kabupaten-kota',
+            lazy: async () => ({
+              Component: (await import('@/pages/get-kabupaten-kota'))
+                .GetKabupatenKota,
+            }),
+          },
+          {
+            path: 'get-kecamatan',
+            lazy: async () => ({
+              Component: (await import('@/pages/get-kecamatan')).GetKecamatan,
+            }),
+          },
+          {
+            path: 'get-desa-kelurahan',
+            lazy: async () => ({
+              Component: (await import('@/pages/get-desa-kelurahan'))
+                .GetDesaKelurahan,
+            }),
+          },
+          {
+            path: 'search',
+            lazy: async () => ({
+              Component: (await import('@/pages/search')).SearchApiDoc,
+            }),
+          },
+          {
+            path: 'reverse-geocoding',
+            lazy: async () => ({
+              Component: (await import('@/pages/reverse-geocoding'))
+                .ReverseGeocodingApiDoc,
+            }),
+          },
         ],
       },
       {
         path: '/data-wilayah',
         children: [
-          { path: 'provinsi', Component: Provinsi },
-          { path: 'kabupaten-kota', Component: KabupatenKota },
-          { path: 'kecamatan', Component: Kecamatan },
-          { path: 'desa-kelurahan', Component: DesaKelurahan },
+          {
+            path: 'provinsi',
+            lazy: async () => ({
+              Component: (await import('@/pages/provinsi')).Provinsi,
+            }),
+          },
+          {
+            path: 'kabupaten-kota',
+            lazy: async () => ({
+              Component: (await import('@/pages/kabupaten-kota')).KabupatenKota,
+            }),
+          },
+          {
+            path: 'kecamatan',
+            lazy: async () => ({
+              Component: (await import('@/pages/kecamatan')).Kecamatan,
+            }),
+          },
+          {
+            path: 'desa-kelurahan',
+            lazy: async () => ({
+              Component: (await import('@/pages/desa-kelurahan')).DesaKelurahan,
+            }),
+          },
         ],
       },
     ],
   },
-  { path: '*', Component: NotFound },
+  {
+    path: '*',
+    lazy: async () => ({
+      Component: (await import('@/pages/not-found')).NotFound,
+    }),
+  },
 ]);

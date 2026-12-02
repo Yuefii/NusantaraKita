@@ -1,3 +1,4 @@
+import { useResponseType } from '@/context/response-type-context';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { Globe } from 'lucide-react';
 import { useMemo } from 'react';
@@ -12,10 +13,9 @@ import { MdErrorOutline } from 'react-icons/md';
 import { Alert, AlertDescription, AlertTitle } from '../../ui/alert';
 import { CardList } from '../../ui/card-list';
 import Code from '../../ui/code';
-import { useResponseType } from '../../ui/response-type';
-import { CardListSkeleton } from '../../ui/skelekton-card-list';
-import SkeletonTable from '../../ui/skelekton-table';
 import { Skeleton } from '../../ui/skeleton';
+import { CardListSkeleton } from '../../ui/skeleton-card-list';
+import SkeletonTable from '../../ui/skeleton-table';
 import Table from '../../ui/table';
 
 interface KecamatanProps {

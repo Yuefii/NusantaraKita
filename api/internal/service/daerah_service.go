@@ -8,8 +8,11 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"net/url"
 	"os"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"nusantarakita/internal/model"
 	"nusantarakita/internal/repository"
@@ -18,9 +21,9 @@ import (
 )
 
 var (
-	ErrNotFound          = errors.New("tidak ditemukan data")
-	ErrBadRequest        = errors.New("parameter tidak valid")
-	ErrQueryTooShort     = errors.New("parameter 'q' minimal 2 karakter")
+	ErrNotFound         = errors.New("tidak ditemukan data")
+	ErrBadRequest       = errors.New("parameter tidak valid")
+	ErrQueryTooShort    = errors.New("parameter 'q' minimal 2 karakter")
 	ErrOutsideIndonesia = errors.New("koordinat berada di luar wilayah Indonesia")
 )
 
@@ -83,7 +86,7 @@ func buildResponse[T any](data []T, limit, halaman, totalItem int, pagination bo
 	}
 
 	if !pagination {
-		return map[string]interface{}{"data": data}, nil
+		return model.PaginatedResponse[T]{Data: data}, nil
 	}
 
 	meta := &model.PaginationMeta{
@@ -99,33 +102,74 @@ func buildResponse[T any](data []T, limit, halaman, totalItem int, pagination bo
 	}, nil
 }
 
+func (s *DaerahService) getFromUpstash(ctx context.Context, cacheKey string) (json.RawMessage, bool) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("%s/get/%s", s.upstashURL, url.PathEscape(cacheKey)), nil)
+	if err != nil {
+		return nil, false
+	}
+	req.Header.Set("Authorization", "Bearer "+s.upstashToken)
+
+	resp, err := s.httpClient.Do(req)
+	if err != nil {
+		return nil, false
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, false
+	}
+
+	var upstashResp struct {
+		Result string `json:"result"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&upstashResp); err != nil || upstashResp.Result == "" {
+		return nil, false
+	}
+
+	return json.RawMessage(upstashResp.Result), true
+}
+
+func (s *DaerahService) setInUpstash(cacheKey string, result any) {
+	resultBytes, err := json.Marshal(result)
+	if err != nil {
+		return
+	}
+
+	// Upstash array format for POST: ["SET", "key", "value", "EX", seconds]
+	payload := []interface{}{"SET", cacheKey, string(resultBytes), "EX", 86400} // 24 hours
+	payloadBytes, _ := json.Marshal(payload)
+
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, s.upstashURL, bytes.NewBuffer(payloadBytes))
+	if err != nil {
+		return
+	}
+	req.Header.Set("Authorization", "Bearer "+s.upstashToken)
+	req.Header.Set("Content-Type", "application/json")
+
+	// Fire and forget
+	go func() {
+		postResp, postErr := s.httpClient.Do(req)
+		if postErr == nil {
+			postResp.Body.Close()
+		}
+	}()
+}
+
 // withCache is a generic helper to check Upstash cache first, fallback to in-memory, then call the fetcher if missing
 func (s *DaerahService) withCache(ctx context.Context, cacheKey string, fetcher func() (any, error)) (any, error) {
 	useRedis := s.upstashURL != "" && s.upstashToken != ""
 
 	// 1. Try to get from Upstash Redis
 	if useRedis {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("%s/get/%s", s.upstashURL, cacheKey), nil)
-		if err == nil {
-			req.Header.Set("Authorization", "Bearer "+s.upstashToken)
-			resp, err := s.httpClient.Do(req)
-			if err == nil {
-				defer resp.Body.Close()
-				if resp.StatusCode == http.StatusOK {
-					var upstashResp struct {
-						Result string `json:"result"`
-					}
-					if err := json.NewDecoder(resp.Body).Decode(&upstashResp); err == nil && upstashResp.Result != "" {
-						return json.RawMessage(upstashResp.Result), nil
-					}
-				}
-			}
+		if raw, ok := s.getFromUpstash(ctx, cacheKey); ok {
+			s.localCache.Set(cacheKey, raw, cache.DefaultExpiration)
+			return raw, nil
 		}
-	} else {
-		// 1b. Try to get from Local Cache if Redis is not configured
-		if cached, found := s.localCache.Get(cacheKey); found {
-			return cached, nil
-		}
+	}
+
+	// 1b. Fallback to Local Cache when Redis is unconfigured, errors, or misses
+	if cached, found := s.localCache.Get(cacheKey); found {
+		return cached, nil
 	}
 
 	// 2. Fetch fresh data
@@ -134,222 +178,170 @@ func (s *DaerahService) withCache(ctx context.Context, cacheKey string, fetcher 
 		return nil, err
 	}
 
-	// 3. Store Data
+	// 3. Store in Local Cache (L1/fallback) and Upstash if configured
+	s.localCache.Set(cacheKey, result, cache.DefaultExpiration)
 	if useRedis {
-		// Store in Upstash
-		resultBytes, err := json.Marshal(result)
-		if err == nil {
-			// Upstash array format for POST: ["SET", "key", "value", "EX", seconds]
-			payload := []interface{}{"SET", cacheKey, string(resultBytes), "EX", 86400} // 24 hours
-			payloadBytes, _ := json.Marshal(payload)
-
-			req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, s.upstashURL, bytes.NewBuffer(payloadBytes))
-			if err == nil {
-				req.Header.Set("Authorization", "Bearer "+s.upstashToken)
-				req.Header.Set("Content-Type", "application/json")
-				// Fire and forget
-				go func() {
-					postResp, postErr := s.httpClient.Do(req)
-					if postErr == nil {
-						postResp.Body.Close()
-					}
-				}()
-			}
-		}
-	} else {
-		// Store in Local Cache
-		s.localCache.Set(cacheKey, result, cache.DefaultExpiration)
+		s.setInUpstash(cacheKey, result)
 	}
 
 	return result, nil
 }
 
-func (s *DaerahService) GetProvinsi(ctx context.Context, limit, halaman int, pagination bool) (any, error) {
-	cacheKey := fmt.Sprintf("provinsi_%d_%d_%v", limit, halaman, pagination)
+func (s *DaerahService) geojsonURL(dir, kode string) string {
+	return fmt.Sprintf("%s/%s/%s.geojson", s.cdnBaseURL, dir, kode)
+}
+
+// fetchList wraps caching, pagination offset, GeoJSON URL population, and response building for list endpoints.
+func fetchList[T any](
+	s *DaerahService,
+	ctx context.Context,
+	cacheKey, geojsonDir string,
+	limit, halaman int,
+	pagination bool,
+	repoCall func(offset int) ([]T, int, error),
+	kodeOf func(*T) string,
+	setGeojson func(*T, string),
+) (any, error) {
 	return s.withCache(ctx, cacheKey, func() (any, error) {
 		offset := pageOffset(limit, halaman)
-		data, totalItem, err := s.repo.GetProvinsi(ctx, limit, offset, pagination)
+		data, totalItem, err := repoCall(offset)
 		if err != nil {
 			return nil, err
 		}
 
 		for i := range data {
-			data[i].GeojsonURL = fmt.Sprintf("%s/provinsi/%s.geojson", s.cdnBaseURL, data[i].Kode)
+			setGeojson(&data[i], s.geojsonURL(geojsonDir, kodeOf(&data[i])))
 		}
 
 		return buildResponse(data, limit, halaman, totalItem, pagination)
 	})
+}
+
+// fetchDetail wraps caching, not-found checking, and GeoJSON URL population for detail-by-code endpoints.
+func fetchDetail[T any](
+	s *DaerahService,
+	ctx context.Context,
+	cacheKey, geojsonDir string,
+	repoCall func() (*T, error),
+	kodeOf func(*T) string,
+	setGeojson func(*T, string),
+) (any, error) {
+	return s.withCache(ctx, cacheKey, func() (any, error) {
+		data, err := repoCall()
+		if err != nil {
+			return nil, err
+		}
+		if data == nil {
+			return nil, ErrNotFound
+		}
+
+		setGeojson(data, s.geojsonURL(geojsonDir, kodeOf(data)))
+		return model.SingleResponse[*T]{Data: data}, nil
+	})
+}
+
+func provinsiKode(p *model.Provinsi) string          { return p.Kode }
+func provinsiSetGeojson(p *model.Provinsi, u string) { p.GeojsonURL = u }
+
+func kabKotaKode(k *model.KabupatenKota) string          { return k.Kode }
+func kabKotaSetGeojson(k *model.KabupatenKota, u string) { k.GeojsonURL = u }
+
+func kecamatanKode(k *model.Kecamatan) string          { return k.Kode }
+func kecamatanSetGeojson(k *model.Kecamatan, u string) { k.GeojsonURL = u }
+
+func desaKelKode(d *model.DesaKelurahan) string          { return d.Kode }
+func desaKelSetGeojson(d *model.DesaKelurahan, u string) { d.GeojsonURL = u }
+
+func (s *DaerahService) GetProvinsi(ctx context.Context, limit, halaman int, pagination bool) (any, error) {
+	cacheKey := fmt.Sprintf("provinsi_%d_%d_%v", limit, halaman, pagination)
+	return fetchList(s, ctx, cacheKey, "provinsi", limit, halaman, pagination, func(offset int) ([]model.Provinsi, int, error) {
+		return s.repo.GetProvinsi(ctx, limit, offset, pagination)
+	}, provinsiKode, provinsiSetGeojson)
 }
 
 func (s *DaerahService) GetKabKota(ctx context.Context, limit, halaman int, pagination bool) (any, error) {
 	cacheKey := fmt.Sprintf("kabkota_%d_%d_%v", limit, halaman, pagination)
-	return s.withCache(ctx, cacheKey, func() (any, error) {
-		offset := pageOffset(limit, halaman)
-		data, totalItem, err := s.repo.GetKabKota(ctx, limit, offset, pagination)
-		if err != nil {
-			return nil, err
-		}
-
-		for i := range data {
-			data[i].GeojsonURL = fmt.Sprintf("%s/kabupaten_kota/%s.geojson", s.cdnBaseURL, data[i].Kode)
-		}
-
-		return buildResponse(data, limit, halaman, totalItem, pagination)
-	})
+	return fetchList(s, ctx, cacheKey, "kabupaten_kota", limit, halaman, pagination, func(offset int) ([]model.KabupatenKota, int, error) {
+		return s.repo.GetKabKota(ctx, limit, offset, pagination)
+	}, kabKotaKode, kabKotaSetGeojson)
 }
 
 func (s *DaerahService) GetKabKotaByProvinsi(ctx context.Context, kodeProv string, limit, halaman int, pagination bool) (any, error) {
 	cacheKey := fmt.Sprintf("kabkota_prov_%s_%d_%d_%v", kodeProv, limit, halaman, pagination)
-	return s.withCache(ctx, cacheKey, func() (any, error) {
-		offset := pageOffset(limit, halaman)
-		data, totalItem, err := s.repo.GetKabKotaByProvinsi(ctx, kodeProv, limit, offset, pagination)
-		if err != nil {
-			return nil, err
-		}
-
-		for i := range data {
-			data[i].GeojsonURL = fmt.Sprintf("%s/kabupaten_kota/%s.geojson", s.cdnBaseURL, data[i].Kode)
-		}
-
-		return buildResponse(data, limit, halaman, totalItem, pagination)
-	})
+	return fetchList(s, ctx, cacheKey, "kabupaten_kota", limit, halaman, pagination, func(offset int) ([]model.KabupatenKota, int, error) {
+		return s.repo.GetKabKotaByProvinsi(ctx, kodeProv, limit, offset, pagination)
+	}, kabKotaKode, kabKotaSetGeojson)
 }
 
 func (s *DaerahService) GetKecamatan(ctx context.Context, limit, halaman int, pagination bool) (any, error) {
 	cacheKey := fmt.Sprintf("kecamatan_%d_%d_%v", limit, halaman, pagination)
-	return s.withCache(ctx, cacheKey, func() (any, error) {
-		offset := pageOffset(limit, halaman)
-		data, totalItem, err := s.repo.GetKecamatan(ctx, limit, offset, pagination)
-		if err != nil {
-			return nil, err
-		}
-
-		for i := range data {
-			data[i].GeojsonURL = fmt.Sprintf("%s/kecamatan/%s.geojson", s.cdnBaseURL, data[i].Kode)
-		}
-
-		return buildResponse(data, limit, halaman, totalItem, pagination)
-	})
+	return fetchList(s, ctx, cacheKey, "kecamatan", limit, halaman, pagination, func(offset int) ([]model.Kecamatan, int, error) {
+		return s.repo.GetKecamatan(ctx, limit, offset, pagination)
+	}, kecamatanKode, kecamatanSetGeojson)
 }
 
 func (s *DaerahService) GetKecamatanByKabKota(ctx context.Context, kodeKab string, limit, halaman int, pagination bool) (any, error) {
 	cacheKey := fmt.Sprintf("kecamatan_kab_%s_%d_%d_%v", kodeKab, limit, halaman, pagination)
-	return s.withCache(ctx, cacheKey, func() (any, error) {
-		offset := pageOffset(limit, halaman)
-		data, totalItem, err := s.repo.GetKecamatanByKabKota(ctx, kodeKab, limit, offset, pagination)
-		if err != nil {
-			return nil, err
-		}
-
-		for i := range data {
-			data[i].GeojsonURL = fmt.Sprintf("%s/kecamatan/%s.geojson", s.cdnBaseURL, data[i].Kode)
-		}
-
-		return buildResponse(data, limit, halaman, totalItem, pagination)
-	})
+	return fetchList(s, ctx, cacheKey, "kecamatan", limit, halaman, pagination, func(offset int) ([]model.Kecamatan, int, error) {
+		return s.repo.GetKecamatanByKabKota(ctx, kodeKab, limit, offset, pagination)
+	}, kecamatanKode, kecamatanSetGeojson)
 }
 
 func (s *DaerahService) GetDesaKelurahan(ctx context.Context, limit, halaman int, pagination bool) (any, error) {
 	cacheKey := fmt.Sprintf("desa_%d_%d_%v", limit, halaman, pagination)
-	return s.withCache(ctx, cacheKey, func() (any, error) {
-		offset := pageOffset(limit, halaman)
-		data, totalItem, err := s.repo.GetDesaKelurahan(ctx, limit, offset, pagination)
-		if err != nil {
-			return nil, err
-		}
-
-		for i := range data {
-			data[i].GeojsonURL = fmt.Sprintf("%s/desa_kelurahan/%s.geojson", s.cdnBaseURL, data[i].Kode)
-		}
-
-		return buildResponse(data, limit, halaman, totalItem, pagination)
-	})
+	return fetchList(s, ctx, cacheKey, "desa_kelurahan", limit, halaman, pagination, func(offset int) ([]model.DesaKelurahan, int, error) {
+		return s.repo.GetDesaKelurahan(ctx, limit, offset, pagination)
+	}, desaKelKode, desaKelSetGeojson)
 }
 
 func (s *DaerahService) GetDesaKelurahanByKecamatan(ctx context.Context, kodeKec string, limit, halaman int, pagination bool) (any, error) {
 	cacheKey := fmt.Sprintf("desa_kec_%s_%d_%d_%v", kodeKec, limit, halaman, pagination)
-	return s.withCache(ctx, cacheKey, func() (any, error) {
-		offset := pageOffset(limit, halaman)
-		data, totalItem, err := s.repo.GetDesaKelurahanByKecamatan(ctx, kodeKec, limit, offset, pagination)
-		if err != nil {
-			return nil, err
-		}
-
-		for i := range data {
-			data[i].GeojsonURL = fmt.Sprintf("%s/desa_kelurahan/%s.geojson", s.cdnBaseURL, data[i].Kode)
-		}
-
-		return buildResponse(data, limit, halaman, totalItem, pagination)
-	})
+	return fetchList(s, ctx, cacheKey, "desa_kelurahan", limit, halaman, pagination, func(offset int) ([]model.DesaKelurahan, int, error) {
+		return s.repo.GetDesaKelurahanByKecamatan(ctx, kodeKec, limit, offset, pagination)
+	}, desaKelKode, desaKelSetGeojson)
 }
 
 // ---------------- Detail By Kode ----------------
 
 func (s *DaerahService) GetProvinsiByKode(ctx context.Context, kode string) (any, error) {
 	cacheKey := fmt.Sprintf("provinsi_detail_%s", kode)
-	return s.withCache(ctx, cacheKey, func() (any, error) {
-		data, err := s.repo.GetProvinsiByKode(ctx, kode)
-		if err != nil {
-			return nil, err
-		}
-		if data == nil {
-			return nil, ErrNotFound
-		}
-		data.GeojsonURL = fmt.Sprintf("%s/provinsi/%s.geojson", s.cdnBaseURL, data.Kode)
-		return model.SingleResponse[*model.Provinsi]{Data: data}, nil
-	})
+	return fetchDetail(s, ctx, cacheKey, "provinsi", func() (*model.Provinsi, error) {
+		return s.repo.GetProvinsiByKode(ctx, kode)
+	}, provinsiKode, provinsiSetGeojson)
 }
 
 func (s *DaerahService) GetKabKotaByKode(ctx context.Context, kode string) (any, error) {
 	cacheKey := fmt.Sprintf("kabkota_detail_%s", kode)
-	return s.withCache(ctx, cacheKey, func() (any, error) {
-		data, err := s.repo.GetKabKotaByKode(ctx, kode)
-		if err != nil {
-			return nil, err
-		}
-		if data == nil {
-			return nil, ErrNotFound
-		}
-		data.GeojsonURL = fmt.Sprintf("%s/kabupaten_kota/%s.geojson", s.cdnBaseURL, data.Kode)
-		return model.SingleResponse[*model.KabupatenKota]{Data: data}, nil
-	})
+	return fetchDetail(s, ctx, cacheKey, "kabupaten_kota", func() (*model.KabupatenKota, error) {
+		return s.repo.GetKabKotaByKode(ctx, kode)
+	}, kabKotaKode, kabKotaSetGeojson)
 }
 
 func (s *DaerahService) GetKecamatanByKode(ctx context.Context, kode string) (any, error) {
 	cacheKey := fmt.Sprintf("kecamatan_detail_%s", kode)
-	return s.withCache(ctx, cacheKey, func() (any, error) {
-		data, err := s.repo.GetKecamatanByKode(ctx, kode)
-		if err != nil {
-			return nil, err
-		}
-		if data == nil {
-			return nil, ErrNotFound
-		}
-		data.GeojsonURL = fmt.Sprintf("%s/kecamatan/%s.geojson", s.cdnBaseURL, data.Kode)
-		return model.SingleResponse[*model.Kecamatan]{Data: data}, nil
-	})
+	return fetchDetail(s, ctx, cacheKey, "kecamatan", func() (*model.Kecamatan, error) {
+		return s.repo.GetKecamatanByKode(ctx, kode)
+	}, kecamatanKode, kecamatanSetGeojson)
 }
 
 func (s *DaerahService) GetDesaKelurahanByKode(ctx context.Context, kode string) (any, error) {
 	cacheKey := fmt.Sprintf("desa_detail_%s", kode)
-	return s.withCache(ctx, cacheKey, func() (any, error) {
-		data, err := s.repo.GetDesaKelurahanByKode(ctx, kode)
-		if err != nil {
-			return nil, err
-		}
-		if data == nil {
-			return nil, ErrNotFound
-		}
-		data.GeojsonURL = fmt.Sprintf("%s/desa_kelurahan/%s.geojson", s.cdnBaseURL, data.Kode)
-		return model.SingleResponse[*model.DesaKelurahan]{Data: data}, nil
-	})
+	return fetchDetail(s, ctx, cacheKey, "desa_kelurahan", func() (*model.DesaKelurahan, error) {
+		return s.repo.GetDesaKelurahanByKode(ctx, kode)
+	}, desaKelKode, desaKelSetGeojson)
 }
 
 // ---------------- Search / Autocomplete ----------------
 
 func (s *DaerahService) SearchWilayah(ctx context.Context, q, tipe string, limit, halaman int, pagination bool) (any, error) {
-	if len(q) < 2 {
+	q = strings.TrimSpace(q)
+	if utf8.RuneCountInString(q) < 2 {
 		return nil, ErrQueryTooShort
+	}
+	switch tipe {
+	case "", "provinsi", "kab-kota", "kabupaten_kota", "kecamatan", "desa-kel", "desa_kelurahan":
+	default:
+		return nil, ErrBadRequest
 	}
 
 	cacheKey := fmt.Sprintf("search_%s_%s_%d_%d_%v", q, tipe, limit, halaman, pagination)

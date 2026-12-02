@@ -4,7 +4,7 @@ import { Terminal } from 'lucide-react';
 const cloneCommand =
   'git clone --filter=blob:none --no-checkout https://github.com/Yuefii/NusantaraKita.git && cd NusantaraKita && git sparse-checkout set api data && git checkout';
 
-export const InstalationGuide = () => {
+export const InstallationGuide = () => {
   return (
     <article className="text-foreground w-full space-y-10 transition-all">
       {/* Header */}
