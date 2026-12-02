@@ -9,9 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"nusantarakita/internal/cache"
 	"nusantarakita/internal/model"
-
-	"github.com/patrickmn/go-cache"
 )
 
 // escapeLikePattern escapes \, %, and _ so user input is treated literally
@@ -23,12 +22,18 @@ func escapeLikePattern(s string) string {
 
 type DaerahRepository struct {
 	db    *sql.DB
-	cache *cache.Cache
+	cache *cache.BoundedCache[int]
 }
 
 func NewDaerahRepository(db *sql.DB) *DaerahRepository {
-	// Cache for COUNT queries with 24 hour expiration
-	c := cache.New(24*time.Hour, 1*time.Hour)
+	maxEntries := cache.ParseMaxEntries("COUNT_CACHE_MAX_ENTRIES", cache.DefaultMaxEntries)
+	return NewDaerahRepositoryWithCacheSize(db, maxEntries)
+}
+
+// NewDaerahRepositoryWithCacheSize membuat DaerahRepository dengan kapasitas cache COUNT(*) tertentu.
+func NewDaerahRepositoryWithCacheSize(db *sql.DB, maxEntries int) *DaerahRepository {
+	// Cache for COUNT queries with 24 hour expiration and bounded capacity
+	c := cache.NewBoundedCache[int](maxEntries, 24*time.Hour)
 	return &DaerahRepository{
 		db:    db,
 		cache: c,
@@ -84,7 +89,7 @@ func fetchPaginatedData[T any](ctx context.Context, r *DaerahRepository, query s
 	go func() {
 		// Check cache first
 		if cachedTotal, found := r.cache.Get(countCacheKey); found {
-			countCh <- countResult{total: cachedTotal.(int), err: nil}
+			countCh <- countResult{total: cachedTotal, err: nil}
 			return
 		}
 
@@ -93,7 +98,7 @@ func fetchPaginatedData[T any](ctx context.Context, r *DaerahRepository, query s
 		if err != nil {
 			cancel() // Abort the data query immediately
 		} else {
-			r.cache.Set(countCacheKey, total, cache.DefaultExpiration)
+			r.cache.Set(countCacheKey, total)
 		}
 		countCh <- countResult{total: total, err: err}
 	}()

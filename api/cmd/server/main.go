@@ -12,9 +12,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/joho/godotenv"
 	_ "github.com/jackc/pgx/v5/stdlib"
+	"github.com/joho/godotenv"
 	"nusantarakita/internal/handler"
+	"nusantarakita/internal/middleware"
 	"nusantarakita/internal/repository"
 	"nusantarakita/internal/service"
 )
@@ -70,8 +71,9 @@ func main() {
 		_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok", "database": "connected"})
 	})
 
-	// Simple CORS middleware
-	corsHandler := corsMiddleware(mux)
+	// Rate limiting & CORS middleware (CORS di luar agar respons 429 juga membawa header CORS)
+	rateLimiter := middleware.NewRateLimiter(middleware.LoadRateLimitConfigFromEnv())
+	handlerWithMiddleware := corsMiddleware(rateLimiter.Middleware(mux))
 
 	port := os.Getenv("PORT")
 	if port == "" {
@@ -80,7 +82,7 @@ func main() {
 
 	srv := &http.Server{
 		Addr:    ":" + port,
-		Handler: corsHandler,
+		Handler: handlerWithMiddleware,
 	}
 
 	// Channel to listen for errors coming from the listener.

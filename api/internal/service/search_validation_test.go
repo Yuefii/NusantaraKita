@@ -25,6 +25,7 @@ func newSearchService(t *testing.T) (*DaerahService, sqlmock.Sqlmock) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	mock.MatchExpectationsInOrder(false)
 	t.Cleanup(func() {
 		if err := mock.ExpectationsWereMet(); err != nil {
 			t.Error(err)
@@ -95,20 +96,24 @@ func TestSearchTrimsQueryAndPreservesTypes(t *testing.T) {
 				args = append(args, tt.q) // kode_pos / exact for desa & all-types
 			}
 			args = append(args, tt.q) // escaped q (no wildcards in these cases)
+			mock.ExpectQuery(regexp.QuoteMeta("COUNT(*)")).WithArgs(args...).
+				WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
+
+			dataArgs := append(append([]driver.Value{}, args...), 10, 0)
 			rows := sqlmock.NewRows([]string{"kode", "nama", "tipe", "lat", "lng", "kode_pos", "hierarki"}).
 				AddRow("32", tt.q, tt.resultType, -6.9, 107.6, "", tt.q)
-			mock.ExpectQuery(regexp.QuoteMeta(tt.queryPart)).WithArgs(args...).WillReturnRows(rows)
+			mock.ExpectQuery(regexp.QuoteMeta(tt.queryPart)).WithArgs(dataArgs...).WillReturnRows(rows)
 
 			input := tt.q
 			if tt.padded {
 				input = " \t" + tt.q + "\u2003"
 			}
-			result, err := svc.SearchWilayah(context.Background(), input, tt.tipe, 10, 1, false)
+			result, err := svc.SearchWilayah(context.Background(), input, tt.tipe, 10, 1, true)
 			if err != nil {
 				t.Fatal(err)
 			}
 			response := result.(model.PaginatedResponse[model.SearchItem])
-			if response.Pagination != nil || len(response.Data) != 1 {
+			if response.Pagination == nil || response.Pagination.TotalItem != 1 || len(response.Data) != 1 {
 				t.Fatalf("unexpected response: %+v", response)
 			}
 			item := response.Data[0]
@@ -117,7 +122,7 @@ func TestSearchTrimsQueryAndPreservesTypes(t *testing.T) {
 			}
 
 			// The unpadded query must reuse the same local cache entry.
-			cached, err := svc.SearchWilayah(context.Background(), tt.q, tt.tipe, 10, 1, false)
+			cached, err := svc.SearchWilayah(context.Background(), tt.q, tt.tipe, 10, 1, true)
 			if err != nil || !reflect.DeepEqual(cached, result) {
 				t.Errorf("expected the cached result, got %+v, %v", cached, err)
 			}
