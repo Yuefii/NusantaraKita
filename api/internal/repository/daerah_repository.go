@@ -6,12 +6,20 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strings"
 	"time"
 
 	"nusantarakita/internal/model"
 
 	"github.com/patrickmn/go-cache"
 )
+
+// escapeLikePattern escapes \, %, and _ so user input is treated literally
+// in PostgreSQL LIKE/ILIKE patterns when ESCAPE '\' is used.
+func escapeLikePattern(s string) string {
+	replacer := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+	return replacer.Replace(s)
+}
 
 type DaerahRepository struct {
 	db    *sql.DB
@@ -265,8 +273,9 @@ func (r *DaerahRepository) GetDesaKelurahanByKode(ctx context.Context, kode stri
 // ---------------- Search / Autocomplete ----------------
 
 func (r *DaerahRepository) SearchWilayah(ctx context.Context, q, tipe string, limit, offset int, pagination bool) ([]model.SearchItem, int, error) {
-	pattern := "%" + q + "%"
-	exact := q
+	escaped := escapeLikePattern(q)
+	pattern := "%" + escaped + "%"
+	exact := q // exact match / kode_pos keep the raw query
 
 	var query string
 	var countQuery string
@@ -276,20 +285,20 @@ func (r *DaerahRepository) SearchWilayah(ctx context.Context, q, tipe string, li
 	case "provinsi":
 		query = `SELECT kode, nama, 'provinsi' AS tipe, lat, lng, '' AS kode_pos, nama AS hierarki
 			FROM nk_provinsi
-			WHERE nama ILIKE $1
-			ORDER BY CASE WHEN LOWER(nama) = LOWER($2) THEN 1 WHEN LOWER(nama) LIKE LOWER($2) || '%' THEN 2 ELSE 3 END, nama ASC`
-		countQuery = "SELECT COUNT(*) FROM nk_provinsi WHERE nama ILIKE $1"
-		args = []interface{}{pattern, exact}
+			WHERE nama ILIKE $1 ESCAPE '\'
+			ORDER BY CASE WHEN LOWER(nama) = LOWER($2) THEN 1 WHEN LOWER(nama) LIKE LOWER($3) || '%' ESCAPE '\' THEN 2 ELSE 3 END, nama ASC`
+		countQuery = `SELECT COUNT(*) FROM nk_provinsi WHERE nama ILIKE $1 ESCAPE '\'`
+		args = []interface{}{pattern, exact, escaped}
 
 	case "kab-kota", "kabupaten_kota":
 		query = `SELECT k.kode, k.nama, 'kabupaten_kota' AS tipe, k.lat, k.lng, '' AS kode_pos,
 				k.nama || ', ' || p.nama AS hierarki
 			FROM nk_kabupaten_kota k
 			JOIN nk_provinsi p ON k.kode_provinsi = p.kode
-			WHERE k.nama ILIKE $1
-			ORDER BY CASE WHEN LOWER(k.nama) = LOWER($2) THEN 1 WHEN LOWER(k.nama) LIKE LOWER($2) || '%' THEN 2 ELSE 3 END, k.nama ASC`
-		countQuery = "SELECT COUNT(*) FROM nk_kabupaten_kota WHERE nama ILIKE $1"
-		args = []interface{}{pattern, exact}
+			WHERE k.nama ILIKE $1 ESCAPE '\'
+			ORDER BY CASE WHEN LOWER(k.nama) = LOWER($2) THEN 1 WHEN LOWER(k.nama) LIKE LOWER($3) || '%' ESCAPE '\' THEN 2 ELSE 3 END, k.nama ASC`
+		countQuery = `SELECT COUNT(*) FROM nk_kabupaten_kota WHERE nama ILIKE $1 ESCAPE '\'`
+		args = []interface{}{pattern, exact, escaped}
 
 	case "kecamatan":
 		query = `SELECT kc.kode, kc.nama, 'kecamatan' AS tipe, kc.lat, kc.lng, '' AS kode_pos,
@@ -297,10 +306,10 @@ func (r *DaerahRepository) SearchWilayah(ctx context.Context, q, tipe string, li
 			FROM nk_kecamatan kc
 			JOIN nk_kabupaten_kota kk ON kc.kode_kabupaten_kota = kk.kode
 			JOIN nk_provinsi p ON kk.kode_provinsi = p.kode
-			WHERE kc.nama ILIKE $1
-			ORDER BY CASE WHEN LOWER(kc.nama) = LOWER($2) THEN 1 WHEN LOWER(kc.nama) LIKE LOWER($2) || '%' THEN 2 ELSE 3 END, kc.nama ASC`
-		countQuery = "SELECT COUNT(*) FROM nk_kecamatan WHERE nama ILIKE $1"
-		args = []interface{}{pattern, exact}
+			WHERE kc.nama ILIKE $1 ESCAPE '\'
+			ORDER BY CASE WHEN LOWER(kc.nama) = LOWER($2) THEN 1 WHEN LOWER(kc.nama) LIKE LOWER($3) || '%' ESCAPE '\' THEN 2 ELSE 3 END, kc.nama ASC`
+		countQuery = `SELECT COUNT(*) FROM nk_kecamatan WHERE nama ILIKE $1 ESCAPE '\'`
+		args = []interface{}{pattern, exact, escaped}
 
 	case "desa-kel", "desa_kelurahan":
 		query = `SELECT d.kode, d.nama, 'desa_kelurahan' AS tipe, d.lat, d.lng, COALESCE(d.kode_pos, '') AS kode_pos,
@@ -309,32 +318,32 @@ func (r *DaerahRepository) SearchWilayah(ctx context.Context, q, tipe string, li
 			JOIN nk_kecamatan kc ON d.kode_kecamatan = kc.kode
 			JOIN nk_kabupaten_kota kk ON kc.kode_kabupaten_kota = kk.kode
 			JOIN nk_provinsi p ON kk.kode_provinsi = p.kode
-			WHERE d.nama ILIKE $1 OR d.kode_pos = $2
-			ORDER BY CASE WHEN LOWER(d.nama) = LOWER($3) THEN 1 WHEN LOWER(d.nama) LIKE LOWER($3) || '%' THEN 2 ELSE 3 END, d.nama ASC`
-		countQuery = "SELECT COUNT(*) FROM nk_desa_kelurahan WHERE nama ILIKE $1 OR kode_pos = $2"
-		args = []interface{}{pattern, exact, exact}
+			WHERE d.nama ILIKE $1 ESCAPE '\' OR d.kode_pos = $2
+			ORDER BY CASE WHEN LOWER(d.nama) = LOWER($3) THEN 1 WHEN LOWER(d.nama) LIKE LOWER($4) || '%' ESCAPE '\' THEN 2 ELSE 3 END, d.nama ASC`
+		countQuery = `SELECT COUNT(*) FROM nk_desa_kelurahan WHERE nama ILIKE $1 ESCAPE '\' OR kode_pos = $2`
+		args = []interface{}{pattern, exact, exact, escaped}
 
 	default: // All types
 		query = `SELECT kode, nama, tipe, lat, lng, kode_pos, hierarki FROM (
-				SELECT kode, nama, 'provinsi' AS tipe, lat, lng, '' AS kode_pos, nama AS hierarki FROM nk_provinsi WHERE nama ILIKE $1
+				SELECT kode, nama, 'provinsi' AS tipe, lat, lng, '' AS kode_pos, nama AS hierarki FROM nk_provinsi WHERE nama ILIKE $1 ESCAPE '\'
 				UNION ALL
-				SELECT k.kode, k.nama, 'kabupaten_kota' AS tipe, k.lat, k.lng, '' AS kode_pos, k.nama || ', ' || p.nama AS hierarki FROM nk_kabupaten_kota k JOIN nk_provinsi p ON k.kode_provinsi = p.kode WHERE k.nama ILIKE $1
+				SELECT k.kode, k.nama, 'kabupaten_kota' AS tipe, k.lat, k.lng, '' AS kode_pos, k.nama || ', ' || p.nama AS hierarki FROM nk_kabupaten_kota k JOIN nk_provinsi p ON k.kode_provinsi = p.kode WHERE k.nama ILIKE $1 ESCAPE '\'
 				UNION ALL
-				SELECT kc.kode, kc.nama, 'kecamatan' AS tipe, kc.lat, kc.lng, '' AS kode_pos, kc.nama || ', ' || kk.nama || ', ' || p.nama AS hierarki FROM nk_kecamatan kc JOIN nk_kabupaten_kota kk ON kc.kode_kabupaten_kota = kk.kode JOIN nk_provinsi p ON kk.kode_provinsi = p.kode WHERE kc.nama ILIKE $1
+				SELECT kc.kode, kc.nama, 'kecamatan' AS tipe, kc.lat, kc.lng, '' AS kode_pos, kc.nama || ', ' || kk.nama || ', ' || p.nama AS hierarki FROM nk_kecamatan kc JOIN nk_kabupaten_kota kk ON kc.kode_kabupaten_kota = kk.kode JOIN nk_provinsi p ON kk.kode_provinsi = p.kode WHERE kc.nama ILIKE $1 ESCAPE '\'
 				UNION ALL
-				SELECT d.kode, d.nama, 'desa_kelurahan' AS tipe, d.lat, d.lng, COALESCE(d.kode_pos, '') AS kode_pos, d.nama || ', ' || kc.nama || ', ' || kk.nama || ', ' || p.nama AS hierarki FROM nk_desa_kelurahan d JOIN nk_kecamatan kc ON d.kode_kecamatan = kc.kode JOIN nk_kabupaten_kota kk ON kc.kode_kabupaten_kota = kk.kode JOIN nk_provinsi p ON kk.kode_provinsi = p.kode WHERE d.nama ILIKE $1 OR d.kode_pos = $2
+				SELECT d.kode, d.nama, 'desa_kelurahan' AS tipe, d.lat, d.lng, COALESCE(d.kode_pos, '') AS kode_pos, d.nama || ', ' || kc.nama || ', ' || kk.nama || ', ' || p.nama AS hierarki FROM nk_desa_kelurahan d JOIN nk_kecamatan kc ON d.kode_kecamatan = kc.kode JOIN nk_kabupaten_kota kk ON kc.kode_kabupaten_kota = kk.kode JOIN nk_provinsi p ON kk.kode_provinsi = p.kode WHERE d.nama ILIKE $1 ESCAPE '\' OR d.kode_pos = $2
 			) AS combined
 			ORDER BY
-				CASE WHEN LOWER(nama) = LOWER($3) THEN 1 WHEN LOWER(nama) LIKE LOWER($3) || '%' THEN 2 ELSE 3 END,
+				CASE WHEN LOWER(nama) = LOWER($3) THEN 1 WHEN LOWER(nama) LIKE LOWER($4) || '%' ESCAPE '\' THEN 2 ELSE 3 END,
 				CASE tipe WHEN 'provinsi' THEN 1 WHEN 'kabupaten_kota' THEN 2 WHEN 'kecamatan' THEN 3 ELSE 4 END,
 				nama ASC`
 		countQuery = `SELECT (
-				(SELECT COUNT(*) FROM nk_provinsi WHERE nama ILIKE $1) +
-				(SELECT COUNT(*) FROM nk_kabupaten_kota WHERE nama ILIKE $1) +
-				(SELECT COUNT(*) FROM nk_kecamatan WHERE nama ILIKE $1) +
-				(SELECT COUNT(*) FROM nk_desa_kelurahan WHERE nama ILIKE $1 OR kode_pos = $2)
+				(SELECT COUNT(*) FROM nk_provinsi WHERE nama ILIKE $1 ESCAPE '\') +
+				(SELECT COUNT(*) FROM nk_kabupaten_kota WHERE nama ILIKE $1 ESCAPE '\') +
+				(SELECT COUNT(*) FROM nk_kecamatan WHERE nama ILIKE $1 ESCAPE '\') +
+				(SELECT COUNT(*) FROM nk_desa_kelurahan WHERE nama ILIKE $1 ESCAPE '\' OR kode_pos = $2)
 			)`
-		args = []interface{}{pattern, exact, exact}
+		args = []interface{}{pattern, exact, exact, escaped}
 	}
 
 	return fetchPaginatedData(ctx, r, query, countQuery, args, limit, offset, pagination, func(rows *sql.Rows) (model.SearchItem, error) {

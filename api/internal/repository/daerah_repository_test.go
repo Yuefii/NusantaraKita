@@ -171,6 +171,25 @@ func TestGetByKode(t *testing.T) {
 	})
 }
 
+func TestEscapeLikePattern(t *testing.T) {
+	cases := []struct {
+		in, want string
+	}{
+		{"jawa", "jawa"},
+		{"%", `\%`},
+		{"%%", `\%\%`},
+		{"__", `\_\_`},
+		{`\`, `\\`},
+		{`100%_off\`, `100\%\_off\\`},
+		{"a%b_c\\d", `a\%b\_c\\d`},
+	}
+	for _, tc := range cases {
+		if got := escapeLikePattern(tc.in); got != tc.want {
+			t.Errorf("escapeLikePattern(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
+
 func TestSearchWilayah(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	if err != nil {
@@ -185,7 +204,7 @@ func TestSearchWilayah(t *testing.T) {
 			AddRow("32", "JAWA BARAT", "provinsi", -6.920, 107.604, "", "JAWA BARAT")
 
 		mock.ExpectQuery("SELECT kode, nama, 'provinsi' AS tipe").
-			WithArgs("%jawa%", "jawa").
+			WithArgs("%jawa%", "jawa", "jawa").
 			WillReturnRows(rows)
 
 		items, total, err := repo.SearchWilayah(context.Background(), "jawa", "provinsi", 10, 0, false)
@@ -199,6 +218,80 @@ func TestSearchWilayah(t *testing.T) {
 			t.Errorf("unexpected items: %+v", items)
 		}
 	})
+}
+
+func TestSearchWilayahEscapesLikeWildcards(t *testing.T) {
+	cases := []struct {
+		name    string
+		q       string
+		tipe    string
+		pattern string
+		exact   string
+		escaped string
+		// desa/default also pass exact for kode_pos / ORDER BY equality
+		extraExact bool
+	}{
+		{name: "percent wildcards", q: "%%", tipe: "provinsi", pattern: `%\%\%%`, exact: "%%", escaped: `\%\%`},
+		{name: "underscore wildcards", q: "__", tipe: "provinsi", pattern: `%\_\_%`, exact: "__", escaped: `\_\_`},
+		{name: "backslash", q: `\x`, tipe: "provinsi", pattern: `%\\x%`, exact: `\x`, escaped: `\\x`},
+		{name: "mixed desa keeps raw exact for kode_pos", q: `100%_`, tipe: "desa-kel", pattern: `%100\%\_%`, exact: `100%_`, escaped: `100\%\_`, extraExact: true},
+		{name: "default all types", q: "%_", tipe: "", pattern: `%\%\_%`, exact: "%_", escaped: `\%\_`, extraExact: true},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			db, mock, err := sqlmock.New()
+			if err != nil {
+				t.Fatalf("failed to open sqlmock database: %s", err)
+			}
+			defer db.Close()
+
+			repo := NewDaerahRepository(db)
+			rows := sqlmock.NewRows([]string{"kode", "nama", "tipe", "lat", "lng", "kode_pos", "hierarki"})
+
+			var args []driver.Value
+			if tc.extraExact {
+				args = []driver.Value{tc.pattern, tc.exact, tc.exact, tc.escaped}
+			} else {
+				args = []driver.Value{tc.pattern, tc.exact, tc.escaped}
+			}
+
+			mock.ExpectQuery("(?i)SELECT").
+				WithArgs(args...).
+				WillReturnRows(rows)
+
+			_, _, err = repo.SearchWilayah(context.Background(), tc.q, tc.tipe, 10, 0, false)
+			if err != nil {
+				t.Fatalf("expected no error, got %v", err)
+			}
+			if err := mock.ExpectationsWereMet(); err != nil {
+				t.Errorf("unmet expectations (escaped args not used): %v", err)
+			}
+		})
+	}
+}
+
+func TestSearchWilayahQueryUsesEscapeClause(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("failed to open sqlmock database: %s", err)
+	}
+	defer db.Close()
+
+	repo := NewDaerahRepository(db)
+	rows := sqlmock.NewRows([]string{"kode", "nama", "tipe", "lat", "lng", "kode_pos", "hierarki"})
+
+	// Require ESCAPE '\' on ILIKE and prefix LIKE; exact-equality stays on raw q ($2).
+	mock.ExpectQuery(`(?s)ILIKE \$1 ESCAPE '\\'.*LIKE LOWER\(\$3\) \|\| '%' ESCAPE '\\'`). // regex: \\ matches one \
+												WithArgs(`%\%\%%`, "%%", `\%\%`).
+												WillReturnRows(rows)
+
+	if _, _, err := repo.SearchWilayah(context.Background(), "%%", "provinsi", 10, 0, false); err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Errorf("unmet expectations: %v", err)
+	}
 }
 
 func TestReverseGeocode(t *testing.T) {
