@@ -57,17 +57,45 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 
 // handleUnmatched answers 405 when the path exists for GET (and so HEAD) and
 // 404 otherwise. Routes registered on mux later, such as /health, count too.
+//
+// The catch-all pattern GET /v2/{part1}/{part2} matches every two-segment path,
+// so unknown shapes like /v2/tidak/ada must still return 404 (not 405) for
+// non-GET methods — the same outcome GET would produce via handleTwoSegmentRoute.
 func handleUnmatched(mux *http.ServeMux, w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		probe := r.Clone(r.Context())
 		probe.Method = http.MethodGet
 		if _, pattern := mux.Handler(probe); pattern != "" && pattern != "/" {
+			if pattern == "GET /v2/{part1}/{part2}" && !isKnownTwoSegmentPath(r.URL.Path) {
+				writeError(w, http.StatusNotFound, service.ErrNotFound, codeNotFound, "Endpoint tidak ditemukan")
+				return
+			}
 			w.Header().Set("Allow", "GET, HEAD")
 			writeError(w, http.StatusMethodNotAllowed, errMethodNotAllowed, codeMethodNotAllowed, "Metode tidak diizinkan")
 			return
 		}
 	}
 	writeError(w, http.StatusNotFound, service.ErrNotFound, codeNotFound, "Endpoint tidak ditemukan")
+}
+
+// isKnownTwoSegmentPath reports whether /v2/{part1}/{part2} is a recognized
+// detail or parent-child route shape (mirrors handleTwoSegmentRoute).
+func isKnownTwoSegmentPath(path string) bool {
+	trimmed := strings.Trim(path, "/")
+	parts := strings.Split(trimmed, "/")
+	if len(parts) != 3 || parts[0] != "v2" {
+		return false
+	}
+	part1, part2 := parts[1], parts[2]
+	switch part1 {
+	case "provinsi", "kab-kota", "kecamatan", "desa-kel":
+		return true
+	}
+	switch part2 {
+	case "kab-kota", "kecamatan", "desa-kel":
+		return true
+	}
+	return false
 }
 
 var errMethodNotAllowed = errors.New("method not allowed")
@@ -106,10 +134,16 @@ func parseQueryParams(r *http.Request) queryParams {
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
+	body, err := json.Marshal(v)
+	if err != nil {
+		slog.Error("failed to encode JSON response", "error", err, "status", status)
+		body = []byte(`{"error":{"code":"INTERNAL_ERROR","message":"Terjadi kesalahan pada server"}}`)
+		status = http.StatusInternalServerError
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	if err := json.NewEncoder(w).Encode(v); err != nil {
-		slog.Error("failed to encode JSON response", "error", err, "status", status)
+	if _, err := w.Write(append(body, '\n')); err != nil {
+		slog.Error("failed to write JSON response", "error", err, "status", status)
 	}
 }
 
@@ -239,11 +273,7 @@ func (h *Handler) handleKabKotaByProvinsiWithKode(w http.ResponseWriter, r *http
 }
 
 func (h *Handler) handleKabKotaByProvinsi(w http.ResponseWriter, r *http.Request) {
-	kodeProv := r.PathValue("kode")
-	if kodeProv == "" {
-		kodeProv = r.PathValue("kode_provinsi")
-	}
-	h.handleKabKotaByProvinsiWithKode(w, r, kodeProv)
+	h.handleKabKotaByProvinsiWithKode(w, r, r.PathValue("kode"))
 }
 
 // ---------------- Kecamatan ----------------
@@ -266,11 +296,7 @@ func (h *Handler) handleKecamatanByKabKotaWithKode(w http.ResponseWriter, r *htt
 }
 
 func (h *Handler) handleKecamatanByKabKota(w http.ResponseWriter, r *http.Request) {
-	kodeKab := r.PathValue("kode")
-	if kodeKab == "" {
-		kodeKab = r.PathValue("kode_kabupaten_kota")
-	}
-	h.handleKecamatanByKabKotaWithKode(w, r, kodeKab)
+	h.handleKecamatanByKabKotaWithKode(w, r, r.PathValue("kode"))
 }
 
 // ---------------- Desa / Kelurahan ----------------
@@ -293,11 +319,7 @@ func (h *Handler) handleDesaKelByKecamatanWithKode(w http.ResponseWriter, r *htt
 }
 
 func (h *Handler) handleDesaKelByKecamatan(w http.ResponseWriter, r *http.Request) {
-	kodeKec := r.PathValue("kode")
-	if kodeKec == "" {
-		kodeKec = r.PathValue("kode_kecamatan")
-	}
-	h.handleDesaKelByKecamatanWithKode(w, r, kodeKec)
+	h.handleDesaKelByKecamatanWithKode(w, r, r.PathValue("kode"))
 }
 
 // ---------------- Search / Autocomplete ----------------
