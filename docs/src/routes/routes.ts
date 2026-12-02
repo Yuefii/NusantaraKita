@@ -105,4 +105,10 @@ export const routers = createBrowserRouter([
       },
     ],
   },
+  {
+    path: '*',
+    lazy: async () => ({
+      Component: (await import('@/pages/not-found')).NotFound,
+    }),
+  },
 ]);
