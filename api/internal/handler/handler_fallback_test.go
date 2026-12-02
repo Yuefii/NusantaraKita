@@ -40,4 +40,31 @@ func TestUnmatchedRoutesReturnJSON(t *testing.T) {
 		mux.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/v2/a/b/c", nil))
 		assertError(t, w, http.StatusNotFound, codeNotFound, "Endpoint tidak ditemukan")
 	})
+
+	// The catch-all GET /v2/{part1}/{part2} must not turn unknown two-segment
+	// paths into false 405 Method Not Allowed for non-GET methods.
+	t.Run("POST /v2/tidak/ada is a JSON 404 not 405", func(t *testing.T) {
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/v2/tidak/ada", nil))
+		assertError(t, w, http.StatusNotFound, codeNotFound, "Endpoint tidak ditemukan")
+		if allow := w.Header().Get("Allow"); allow != "" {
+			t.Errorf("expected no Allow header on 404, got %q", allow)
+		}
+	})
+
+	t.Run("GET /v2/tidak/ada is a JSON 404", func(t *testing.T) {
+		assertError(t, serve(mux, "/v2/tidak/ada"), http.StatusNotFound, codeNotFound, "Endpoint tidak ditemukan")
+	})
+
+	t.Run("POST /v2/provinsi/32 remains a JSON 405", func(t *testing.T) {
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/v2/provinsi/32", nil))
+		assertError(t, w, http.StatusMethodNotAllowed, codeMethodNotAllowed, "Metode tidak diizinkan")
+	})
+
+	t.Run("POST /v2/32/kab-kota remains a JSON 405", func(t *testing.T) {
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/v2/32/kab-kota", nil))
+		assertError(t, w, http.StatusMethodNotAllowed, codeMethodNotAllowed, "Metode tidak diizinkan")
+	})
 }
