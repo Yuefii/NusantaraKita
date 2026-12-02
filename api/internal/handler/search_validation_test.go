@@ -35,7 +35,7 @@ func TestSearchAcceptsTrimmedUnicodeQuery(t *testing.T) {
 	rows := sqlmock.NewRows([]string{"kode", "nama", "tipe", "lat", "lng", "kode_pos", "hierarki"}).
 		AddRow("32", "é中", "provinsi", -6.9, 107.6, "", "é中")
 	mock.ExpectQuery("SELECT kode, nama, 'provinsi' AS tipe").
-		WithArgs("%é中%", "é中").WillReturnRows(rows)
+		WithArgs("%é中%", "é中", "é中").WillReturnRows(rows)
 	query := url.Values{"q": {"\té中 \u2003"}, "tipe": {"provinsi"}, "pagination": {"false"}}
 	w := serve(mux, "/v2/search?"+query.Encode())
 	if w.Code != http.StatusOK {

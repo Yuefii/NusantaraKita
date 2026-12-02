@@ -212,7 +212,7 @@ func TestHandleSearchRoute(t *testing.T) {
 			AddRow("32", "JAWA BARAT", "provinsi", -6.920, 107.604, "", "JAWA BARAT")
 
 		mock.ExpectQuery("SELECT kode, nama, 'provinsi' AS tipe").
-			WithArgs("%jawa%", "jawa").
+			WithArgs("%jawa%", "jawa", "jawa").
 			WillReturnRows(rows)
 
 		req := httptest.NewRequest(http.MethodGet, "/v2/search?q=jawa&tipe=provinsi&pagination=false", nil)

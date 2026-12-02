@@ -89,10 +89,12 @@ func TestSearchTrimsQueryAndPreservesTypes(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			svc, mock := newSearchService(t)
+			// pattern, exact equality [/ kode_pos], escaped prefix for ORDER BY LIKE
 			args := []driver.Value{"%" + tt.q + "%", tt.q}
 			if tt.tipe == "" || tt.resultType == "desa_kelurahan" {
-				args = append(args, tt.q)
+				args = append(args, tt.q) // kode_pos / exact for desa & all-types
 			}
+			args = append(args, tt.q) // escaped q (no wildcards in these cases)
 			rows := sqlmock.NewRows([]string{"kode", "nama", "tipe", "lat", "lng", "kode_pos", "hierarki"}).
 				AddRow("32", tt.q, tt.resultType, -6.9, 107.6, "", tt.q)
 			mock.ExpectQuery(regexp.QuoteMeta(tt.queryPart)).WithArgs(args...).WillReturnRows(rows)
