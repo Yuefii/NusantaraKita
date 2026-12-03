@@ -15,10 +15,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"nusantarakita/internal/cache"
 	"nusantarakita/internal/model"
 	"nusantarakita/internal/repository"
-
-	"github.com/patrickmn/go-cache"
 )
 
 var (
@@ -26,6 +25,8 @@ var (
 	ErrBadRequest       = errors.New("parameter tidak valid")
 	ErrQueryTooShort    = errors.New("parameter 'q' minimal 2 karakter")
 	ErrOutsideIndonesia = errors.New("koordinat berada di luar wilayah Indonesia")
+
+	errPaginationDisabled = fmt.Errorf("%w: parameter pagination=false tidak didukung pada endpoint ini", ErrBadRequest)
 )
 
 type ErrPageExceeded struct {
@@ -42,10 +43,16 @@ type DaerahService struct {
 	upstashURL   string
 	upstashToken string
 	httpClient   *http.Client
-	localCache   *cache.Cache
+	localCache   *cache.BoundedCache[any]
 }
 
 func NewDaerahService(repo *repository.DaerahRepository) *DaerahService {
+	maxEntries := cache.ParseMaxEntries("LOCAL_CACHE_MAX_ENTRIES", cache.DefaultMaxEntries)
+	return NewDaerahServiceWithCacheSize(repo, maxEntries)
+}
+
+// NewDaerahServiceWithCacheSize membuat DaerahService dengan kapasitas localCache tertentu.
+func NewDaerahServiceWithCacheSize(repo *repository.DaerahRepository, maxEntries int) *DaerahService {
 	cdnBaseURL := os.Getenv("CDN_BASE_URL")
 	if cdnBaseURL == "" {
 		cdnBaseURL = "https://cdn.jsdelivr.net/gh/yuefii/NusantaraKita@main/geojson"
@@ -57,7 +64,7 @@ func NewDaerahService(repo *repository.DaerahRepository) *DaerahService {
 		upstashURL:   os.Getenv("UPSTASH_REDIS_REST_URL"),
 		upstashToken: os.Getenv("UPSTASH_REDIS_REST_TOKEN"),
 		httpClient:   &http.Client{Timeout: 5 * time.Second},
-		localCache:   cache.New(24*time.Hour, 1*time.Hour),
+		localCache:   cache.NewBoundedCache[any](maxEntries, 24*time.Hour),
 	}
 }
 
@@ -163,7 +170,7 @@ func (s *DaerahService) withCache(ctx context.Context, cacheKey string, fetcher 
 	// 1. Try to get from Upstash Redis
 	if useRedis {
 		if raw, ok := s.getFromUpstash(ctx, cacheKey); ok {
-			s.localCache.Set(cacheKey, raw, cache.DefaultExpiration)
+			s.localCache.Set(cacheKey, raw)
 			return raw, nil
 		}
 	}
@@ -180,7 +187,7 @@ func (s *DaerahService) withCache(ctx context.Context, cacheKey string, fetcher 
 	}
 
 	// 3. Store in Local Cache (L1/fallback) and Upstash if configured
-	s.localCache.Set(cacheKey, result, cache.DefaultExpiration)
+	s.localCache.Set(cacheKey, result)
 	if useRedis {
 		s.setInUpstash(cacheKey, result)
 	}
@@ -275,6 +282,9 @@ func (s *DaerahService) GetKabKotaByProvinsi(ctx context.Context, kodeProv strin
 }
 
 func (s *DaerahService) GetKecamatan(ctx context.Context, limit, halaman int, pagination bool) (any, error) {
+	if !pagination {
+		return nil, errPaginationDisabled
+	}
 	cacheKey := fmt.Sprintf("kecamatan_%d_%d_%v", limit, halaman, pagination)
 	return fetchList(s, ctx, cacheKey, "kecamatan", limit, halaman, pagination, func(offset int) ([]model.Kecamatan, int, error) {
 		return s.repo.GetKecamatan(ctx, limit, offset, pagination)
@@ -289,6 +299,9 @@ func (s *DaerahService) GetKecamatanByKabKota(ctx context.Context, kodeKab strin
 }
 
 func (s *DaerahService) GetDesaKelurahan(ctx context.Context, limit, halaman int, pagination bool) (any, error) {
+	if !pagination {
+		return nil, errPaginationDisabled
+	}
 	cacheKey := fmt.Sprintf("desa_%d_%d_%v", limit, halaman, pagination)
 	return fetchList(s, ctx, cacheKey, "desa_kelurahan", limit, halaman, pagination, func(offset int) ([]model.DesaKelurahan, int, error) {
 		return s.repo.GetDesaKelurahan(ctx, limit, offset, pagination)
@@ -343,6 +356,9 @@ func (s *DaerahService) SearchWilayah(ctx context.Context, q, tipe string, limit
 	case "", "provinsi", "kab-kota", "kabupaten_kota", "kecamatan", "desa-kel", "desa_kelurahan":
 	default:
 		return nil, ErrBadRequest
+	}
+	if !pagination {
+		return nil, errPaginationDisabled
 	}
 
 	cacheKey := fmt.Sprintf("search_%s_%s_%d_%d_%v", q, tipe, limit, halaman, pagination)

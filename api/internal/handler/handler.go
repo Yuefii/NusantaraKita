@@ -172,6 +172,11 @@ func writeError(w http.ResponseWriter, status int, err error, code, message stri
 
 func (h *Handler) writeServiceResult(w http.ResponseWriter, resp any, err error) {
 	if err != nil {
+		if errors.Is(err, service.ErrQueryTooShort) || errors.Is(err, service.ErrBadRequest) {
+			writeError(w, http.StatusBadRequest, err, codeBadRequest, err.Error())
+			return
+		}
+
 		if errors.Is(err, service.ErrNotFound) {
 			writeError(w, http.StatusNotFound, err, codeNotFound, err.Error())
 			return
@@ -334,28 +339,7 @@ func (h *Handler) handleSearch(w http.ResponseWriter, r *http.Request) {
 	params := parseQueryParams(r)
 
 	resp, err := h.svc.SearchWilayah(r.Context(), q, tipe, params.limit, params.halaman, params.pagination)
-	if err != nil {
-		if errors.Is(err, service.ErrQueryTooShort) || errors.Is(err, service.ErrBadRequest) {
-			writeError(w, http.StatusBadRequest, err, codeBadRequest, err.Error())
-			return
-		}
-
-		if errors.Is(err, service.ErrNotFound) {
-			writeError(w, http.StatusNotFound, err, codeNotFound, err.Error())
-			return
-		}
-
-		var pageErr service.ErrPageExceeded
-		if errors.As(err, &pageErr) {
-			writeError(w, http.StatusNotFound, err, codePageOutOfRange, err.Error())
-			return
-		}
-
-		writeError(w, http.StatusInternalServerError, err, codeInternalError, "Terjadi kesalahan pada server")
-		return
-	}
-
-	writeJSON(w, http.StatusOK, resp)
+	h.writeServiceResult(w, resp, err)
 }
 
 // ---------------- Reverse Geocoding ----------------

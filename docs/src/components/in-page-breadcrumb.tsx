@@ -25,21 +25,13 @@ export function InPageBreadcrumbs() {
       {paths.map((path, index) => {
         const isLast = index === paths.length - 1;
         const formatted = formatBreadcrumb(path);
-        const url = '/' + paths.slice(0, index + 1).join('/');
 
         return (
           <React.Fragment key={path}>
             <ChevronRight className="text-muted-foreground/60 h-3 w-3" />
-            {isLast ? (
-              <span className="text-foreground font-semibold">{formatted}</span>
-            ) : (
-              <Link
-                to={url}
-                className="hover:text-foreground transition-colors"
-              >
-                {formatted}
-              </Link>
-            )}
+            <span className={isLast ? 'text-foreground font-semibold' : ''}>
+              {formatted}
+            </span>
           </React.Fragment>
         );
       })}

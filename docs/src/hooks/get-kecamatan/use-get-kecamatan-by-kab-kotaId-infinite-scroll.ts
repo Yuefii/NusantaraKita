@@ -35,7 +35,9 @@ const useGetKecamatanByKabKotaIdInfiniteScroll = (
       getKecamatanByKabKotaIdInfinite({ ...params, halaman: pageParam }),
     initialPageParam: 1,
     getNextPageParam: (lastPage) => {
-      const { halaman_saat_ini, total_halaman } = lastPage.pagination;
+      const pagination = lastPage?.pagination;
+      if (!pagination) return undefined;
+      const { halaman_saat_ini, total_halaman } = pagination;
       return halaman_saat_ini < total_halaman
         ? halaman_saat_ini + 1
         : undefined;

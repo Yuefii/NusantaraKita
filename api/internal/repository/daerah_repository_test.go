@@ -616,3 +616,66 @@ func TestReverseGeocodeBoxMatchesSearchRadius(t *testing.T) {
 		t.Errorf("unmet expectations: %v", err)
 	}
 }
+
+func TestCountCacheBoundedEviction(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("failed to open sqlmock database: %s", err)
+	}
+	defer db.Close()
+	mock.MatchExpectationsInOrder(false)
+
+	repo := NewDaerahRepositoryWithCacheSize(db, 2)
+
+	countQuery := "^SELECT COUNT\\(\\*\\) FROM nk_kabupaten_kota WHERE kode_provinsi = \\$1$"
+	dataQuery := "^SELECT kode, nama, lat, lng, kode_provinsi FROM nk_kabupaten_kota WHERE kode_provinsi = \\$1 ORDER BY kode ASC LIMIT \\$2 OFFSET \\$3$"
+
+	expectBoth := func(kode string) {
+		mock.ExpectQuery(countQuery).WithArgs(kode).
+			WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
+		mock.ExpectQuery(dataQuery).WithArgs(kode, 10, 0).
+			WillReturnRows(sqlmock.NewRows([]string{"kode", "nama", "lat", "lng", "kode_provinsi"}).
+				AddRow(kode+".01", "KAB", -6.0, 106.0, kode))
+	}
+	expectDataOnly := func(kode string) {
+		mock.ExpectQuery(dataQuery).WithArgs(kode, 10, 0).
+			WillReturnRows(sqlmock.NewRows([]string{"kode", "nama", "lat", "lng", "kode_provinsi"}).
+				AddRow(kode+".01", "KAB", -6.0, 106.0, kode))
+	}
+
+	// 1. Isi cache untuk "11" dan "12".
+	expectBoth("11")
+	if _, _, err := repo.GetKabKotaByProvinsi(context.Background(), "11", 10, 0, true); err != nil {
+		t.Fatalf("query 11 failed: %v", err)
+	}
+	expectBoth("12")
+	if _, _, err := repo.GetKabKotaByProvinsi(context.Background(), "12", 10, 0, true); err != nil {
+		t.Fatalf("query 12 failed: %v", err)
+	}
+
+	// 2. Akses "11" lagi -> hit cache COUNT, jadikan MRU sehingga "12" menjadi LRU.
+	expectDataOnly("11")
+	if _, _, err := repo.GetKabKotaByProvinsi(context.Background(), "11", 10, 0, true); err != nil {
+		t.Fatalf("cached query 11 failed: %v", err)
+	}
+
+	// 3. Tambah "13" pada kapasitas 2 -> eviksi "12".
+	expectBoth("13")
+	if _, _, err := repo.GetKabKotaByProvinsi(context.Background(), "13", 10, 0, true); err != nil {
+		t.Fatalf("query 13 failed: %v", err)
+	}
+
+	// 4. "11" masih ada di cache (hanya data query), sedangkan "12" harus query COUNT(*) lagi.
+	expectDataOnly("11")
+	if _, _, err := repo.GetKabKotaByProvinsi(context.Background(), "11", 10, 0, true); err != nil {
+		t.Fatalf("second cached query 11 failed: %v", err)
+	}
+	expectBoth("12")
+	if _, _, err := repo.GetKabKotaByProvinsi(context.Background(), "12", 10, 0, true); err != nil {
+		t.Fatalf("re-query 12 after eviction failed: %v", err)
+	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Errorf("unmet expectations: %v", err)
+	}
+}

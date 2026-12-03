@@ -189,6 +189,7 @@ func TestHandleSearchRoute(t *testing.T) {
 		t.Fatalf("failed to open sqlmock: %v", err)
 	}
 	defer db.Close()
+	mock.MatchExpectationsInOrder(false)
 
 	repo := repository.NewDaerahRepository(db)
 	svc := service.NewDaerahService(repo)
@@ -208,19 +209,27 @@ func TestHandleSearchRoute(t *testing.T) {
 	})
 
 	t.Run("GET /v2/search with valid query returns results", func(t *testing.T) {
+		countRows := sqlmock.NewRows([]string{"count"}).AddRow(1)
+		mock.ExpectQuery("SELECT COUNT\\(\\*\\) FROM nk_provinsi").
+			WithArgs("%jawa%", "jawa", "jawa").
+			WillReturnRows(countRows)
+
 		rows := sqlmock.NewRows([]string{"kode", "nama", "tipe", "lat", "lng", "kode_pos", "hierarki"}).
 			AddRow("32", "JAWA BARAT", "provinsi", -6.920, 107.604, "", "JAWA BARAT")
 
 		mock.ExpectQuery("SELECT kode, nama, 'provinsi' AS tipe").
-			WithArgs("%jawa%", "jawa", "jawa").
+			WithArgs("%jawa%", "jawa", "jawa", 10, 0).
 			WillReturnRows(rows)
 
-		req := httptest.NewRequest(http.MethodGet, "/v2/search?q=jawa&tipe=provinsi&pagination=false", nil)
+		req := httptest.NewRequest(http.MethodGet, "/v2/search?q=jawa&tipe=provinsi", nil)
 		w := httptest.NewRecorder()
 		mux.ServeHTTP(w, req)
 
 		if w.Code != http.StatusOK {
 			t.Errorf("expected status 200, got %d: %s", w.Code, w.Body.String())
+		}
+		if err := mock.ExpectationsWereMet(); err != nil {
+			t.Errorf("unmet expectations: %v", err)
 		}
 	})
 }

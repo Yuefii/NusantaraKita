@@ -148,3 +148,58 @@ func TestWithCacheFallbackToLocalCache(t *testing.T) {
 		}
 	})
 }
+
+func TestLocalCacheBoundedEviction(t *testing.T) {
+	svc := NewDaerahServiceWithCacheSize(nil, 2)
+	svc.upstashURL = ""
+
+	var fetches atomic.Int32
+	makeFetcher := func(val string) func() (any, error) {
+		return func() (any, error) {
+			fetches.Add(1)
+			return json.RawMessage(val), nil
+		}
+	}
+
+	if _, err := svc.withCache(context.Background(), "k1", makeFetcher(`"v1"`)); err != nil {
+		t.Fatalf("k1 fetch failed: %v", err)
+	}
+	if _, err := svc.withCache(context.Background(), "k2", makeFetcher(`"v2"`)); err != nil {
+		t.Fatalf("k2 fetch failed: %v", err)
+	}
+
+	// Hit k1 agar menjadi MRU dan k2 menjadi LRU.
+	if _, err := svc.withCache(context.Background(), "k1", makeFetcher(`"v1-new"`)); err != nil {
+		t.Fatalf("k1 hit failed: %v", err)
+	}
+	if fetches.Load() != 2 {
+		t.Fatalf("expected 2 fetches so far, got %d", fetches.Load())
+	}
+
+	// Tambah k3 pada kapasitas 2 -> k2 harus tereviksi.
+	if _, err := svc.withCache(context.Background(), "k3", makeFetcher(`"v3"`)); err != nil {
+		t.Fatalf("k3 fetch failed: %v", err)
+	}
+	if svc.localCache.Len() != 2 {
+		t.Fatalf("expected localCache len 2, got %d", svc.localCache.Len())
+	}
+
+	// k1 dan k3 harus tetap hit (fetches tetap 3).
+	if _, err := svc.withCache(context.Background(), "k1", makeFetcher(`"v1-refetch"`)); err != nil {
+		t.Fatalf("k1 second hit failed: %v", err)
+	}
+	if _, err := svc.withCache(context.Background(), "k3", makeFetcher(`"v3-refetch"`)); err != nil {
+		t.Fatalf("k3 hit failed: %v", err)
+	}
+	if fetches.Load() != 3 {
+		t.Fatalf("expected k1 and k3 to remain cached (3 fetches), got %d", fetches.Load())
+	}
+
+	// k2 harus sudah tereviksi sehingga memicu fetcher lagi.
+	if _, err := svc.withCache(context.Background(), "k2", makeFetcher(`"v2-refetch"`)); err != nil {
+		t.Fatalf("k2 refetch failed: %v", err)
+	}
+	if fetches.Load() != 4 {
+		t.Fatalf("expected k2 to be evicted and refetched (4 fetches), got %d", fetches.Load())
+	}
+}

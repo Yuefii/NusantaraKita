@@ -6,6 +6,7 @@ import {
   FaArrowsAltH,
   FaArrowsAltV,
   FaHashtag,
+  FaMailBulk,
   FaMap,
   FaMapMarkerAlt,
 } from 'react-icons/fa';
@@ -32,6 +33,7 @@ const DesaKelTableHeaders = [
   'Nama Desa/Kel',
   'Latitude',
   'Longitude',
+  'Kode Pos',
   'geojson_url',
 ];
 
@@ -41,6 +43,7 @@ const parseDesaKelTable = (kabKota: DesaKelApi) => ({
   'Nama Desa/Kel': kabKota.nama,
   Latitude: kabKota.lat,
   Longitude: kabKota.lng,
+  'Kode Pos': kabKota.kode_pos ?? '-',
   geojson_url: kabKota.geojson_url,
 });
 
@@ -69,6 +72,11 @@ const parseDesaKelCard = (kabKota: DesaKelApi) => [
     icon: FaArrowsAltH,
     title: 'Longitude',
     value: kabKota.lng.toString(),
+  },
+  {
+    icon: FaMailBulk,
+    title: 'Kode Pos',
+    value: kabKota.kode_pos ?? '-',
   },
   {
     icon: Globe,
@@ -133,7 +141,7 @@ export const DesaKelDisplayData = ({
     if ((isLoading || isPending) && !isMobile)
       return (
         <SkeletonTable
-          columnCount={5}
+          columnCount={7}
           rowCount={5}
         />
       );
