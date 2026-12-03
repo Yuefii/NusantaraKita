@@ -39,7 +39,7 @@ const getKabKotaResponseStructureData: ResponseJsonListItem[] = [
 
 const kabKotaResponse = {
   pagination: {
-    total_item: 516,
+    total_item: 514,
     total_halaman: 52,
     halaman_saat_ini: 1,
     ukuran_halaman: 10,

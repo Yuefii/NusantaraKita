@@ -24,7 +24,7 @@ const STATS = [
   },
   {
     label: 'Desa & Kelurahan',
-    count: '83.763',
+    count: '82.978',
     description: 'Termasuk kodepos',
   },
 ];

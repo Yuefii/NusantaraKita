@@ -142,7 +142,11 @@ Menjalankan Projectnya menggunakan `Go`
 
 Menjalankan Projectnya menggunakan `docker`
 
-- setelah clone project kamu bisa langsung menjalankan projectnya dengan mudah menggunakan perintah:
+- `docker-compose.yml` juga membangun dokumentasi dari folder `docs`, yang tidak ikut di-*clone* oleh perintah `sparse-checkout` di atas. Tambahkan folder itu terlebih dahulu (jalankan dari root repositori):
+  ```bash
+  git sparse-checkout add docs
+  ```
+- lalu jalankan projectnya dari root repositori dengan perintah:
   ```bash
   docker-compose up -d
   ```
