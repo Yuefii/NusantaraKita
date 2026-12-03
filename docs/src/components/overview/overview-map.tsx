@@ -10,7 +10,10 @@ const DEFAULT_CENTER_POSITION: [number, number] = [-2.5489, 118.0149];
 const getActivePosition = (state: MapState): [number, number] => {
   const { desaKel, kecamatan, kabKota, province } = state.selected;
   const levels = [desaKel, kecamatan, kabKota, province];
-  const active = levels.find((level) => level && level.lat && level.lng);
+  const active = levels.find(
+    (level) =>
+      level && typeof level.lat === 'number' && typeof level.lng === 'number',
+  );
   return active ? [active.lat, active.lng] : DEFAULT_CENTER_POSITION;
 };
 

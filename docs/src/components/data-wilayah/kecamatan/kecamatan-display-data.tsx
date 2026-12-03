@@ -134,7 +134,7 @@ export const KecamatanDisplayData = ({
     if ((isLoading || isPending) && !isMobile)
       return (
         <SkeletonTable
-          columnCount={5}
+          columnCount={6}
           rowCount={5}
         />
       );
