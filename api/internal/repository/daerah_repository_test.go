@@ -560,6 +560,35 @@ func TestReverseBoundingBoxCoversSearchRadius(t *testing.T) {
 	}
 }
 
+func TestReverseBoundingBoxContainsSphericalCircle(t *testing.T) {
+	const rad = math.Pi / 180
+	d := float64(MaxReverseGeocodeMeters) / earthRadiusMeters
+	for _, lat := range []float64{-11, -5.603762546796685, -3, 0, 5.5, 6} {
+		_, dLng := reverseBoundingBox(lat, MaxReverseGeocodeMeters)
+		maxOffset := 0.0
+		for b := 0.0; b < 360; b += 0.001 {
+			phi1 := lat * rad
+			phi2 := math.Asin(math.Sin(phi1)*math.Cos(d) + math.Cos(phi1)*math.Sin(d)*math.Cos(b*rad))
+			dl := math.Atan2(math.Sin(b*rad)*math.Sin(d)*math.Cos(phi1), math.Cos(d)-math.Sin(phi1)*math.Sin(phi2))
+			maxOffset = math.Max(maxOffset, math.Abs(dl)/rad)
+		}
+		if dLng < maxOffset {
+			t.Errorf("lat %v: half-width %.7f deg does not contain circle extent %.7f deg", lat, dLng, maxOffset)
+		}
+	}
+
+	// Centroid reported in review: within 300 km of (-11, 128) but east of the old bound.
+	_, dLng := reverseBoundingBox(-11, MaxReverseGeocodeMeters)
+	if 130.74848-128 > dLng {
+		t.Errorf("centroid at lng 130.74848 excluded: half-width %.7f", dLng)
+	}
+
+	// Near the poles the box falls back to the full longitude range.
+	if _, dLng := reverseBoundingBox(89, MaxReverseGeocodeMeters); dLng != 180 {
+		t.Errorf("polar half-width = %v, want 180", dLng)
+	}
+}
+
 func TestReverseGeocodeBoxMatchesSearchRadius(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	if err != nil {

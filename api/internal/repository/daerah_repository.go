@@ -371,7 +371,14 @@ const (
 func reverseBoundingBox(lat, radiusMeters float64) (dLat, dLng float64) {
 	dLat = radiusMeters / earthRadiusMeters * 180 / math.Pi
 	cosLat := math.Max(math.Cos(lat*math.Pi/180), minCosLat)
-	dLng = dLat / cosLat
+	// Spherical bound: the circle's easternmost point lies at a longitude offset
+	// of asin(sin(d/R) / cos(lat)), which is larger than dLat / cos(lat).
+	ratio := math.Sin(radiusMeters/earthRadiusMeters) / cosLat
+	if ratio >= 1 {
+		// The circle reaches a pole, so it spans every longitude.
+		return dLat, 180
+	}
+	dLng = math.Asin(ratio) * 180 / math.Pi
 	return dLat, dLng
 }
 

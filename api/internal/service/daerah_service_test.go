@@ -177,6 +177,8 @@ func TestReverseGeocodeCacheKeyPerCoordinate(t *testing.T) {
 	}
 	defer db.Close()
 
+	t.Setenv("UPSTASH_REDIS_REST_URL", "")
+	t.Setenv("UPSTASH_REDIS_REST_TOKEN", "")
 	svc := NewDaerahService(repository.NewDaerahRepository(db))
 
 	cols := []string{"p_kode", "p_nama", "kk_kode", "kk_nama", "kc_kode", "kc_nama", "d_kode", "d_nama", "d_kode_pos", "jarak_meter"}
