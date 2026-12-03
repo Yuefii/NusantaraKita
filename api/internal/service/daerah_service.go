@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -377,13 +378,17 @@ func (s *DaerahService) ReverseGeocode(ctx context.Context, lat, lng float64) (a
 		return nil, ErrOutsideIndonesia
 	}
 
-	cacheKey := fmt.Sprintf("reverse_%.4f_%.4f", lat, lng)
+	// The cached value holds the input coordinate and the distance to it, so the
+	// key must identify the exact input. Rounding would hand one request the
+	// koordinat and jarak_meter of another.
+	cacheKey := fmt.Sprintf("reverse_%s_%s",
+		strconv.FormatFloat(lat, 'f', -1, 64), strconv.FormatFloat(lng, 'f', -1, 64))
 	return s.withCache(ctx, cacheKey, func() (any, error) {
 		res, err := s.repo.ReverseGeocode(ctx, lat, lng)
 		if err != nil {
 			return nil, err
 		}
-		if res == nil || res.JarakMeter > 300000 {
+		if res == nil || res.JarakMeter > repository.MaxReverseGeocodeMeters {
 			return nil, ErrOutsideIndonesia
 		}
 

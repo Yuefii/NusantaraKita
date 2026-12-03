@@ -170,6 +170,62 @@ func TestReverseGeocodeServiceValidation(t *testing.T) {
 	})
 }
 
+func TestReverseGeocodeCacheKeyPerCoordinate(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("failed to open sqlmock: %v", err)
+	}
+	defer db.Close()
+
+	svc := NewDaerahService(repository.NewDaerahRepository(db))
+
+	cols := []string{"p_kode", "p_nama", "kk_kode", "kk_nama", "kc_kode", "kc_nama", "d_kode", "d_nama", "d_kode_pos", "jarak_meter"}
+	expect := func(lat, lng, jarak float64) {
+		mock.ExpectQuery("FROM nk_desa_kelurahan").
+			WithArgs(lat, lng, sqlmock.AnyArg(), sqlmock.AnyArg()).
+			WillReturnRows(sqlmock.NewRows(cols).AddRow("32", "JAWA BARAT", "32.73", "KOTA BANDUNG", "32.73.01", "SUKASARI", "32.73.01.1001", "SARIJADI", "40151", jarak))
+	}
+
+	// Both points round to the same 4-decimal grid cell (-6.8740, 107.5890).
+	lat1, lng1 := -6.87401, 107.58901
+	lat2, lng2 := -6.87404, 107.58904
+	expect(lat1, lng1, 10)
+	expect(lat2, lng2, 14)
+
+	get := func(lat, lng float64) *model.ReverseGeocodeResult {
+		t.Helper()
+		resp, err := svc.ReverseGeocode(context.Background(), lat, lng)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		sr, ok := resp.(model.SingleResponse[*model.ReverseGeocodeResult])
+		if !ok {
+			t.Fatalf("unexpected response type %T", resp)
+		}
+		return sr.Data
+	}
+
+	r1 := get(lat1, lng1)
+	r2 := get(lat2, lng2)
+	if r1.Koordinat.Lat != lat1 || r1.Koordinat.Lng != lng1 {
+		t.Errorf("first koordinat = %+v", r1.Koordinat)
+	}
+	if r2.Koordinat.Lat != lat2 || r2.Koordinat.Lng != lng2 {
+		t.Errorf("second request got koordinat %+v, want {%v %v}", r2.Koordinat, lat2, lng2)
+	}
+	if r2.JarakMeter != 14 {
+		t.Errorf("second request got jarak_meter %v, want 14", r2.JarakMeter)
+	}
+
+	// Repeating the exact same coordinate is still served from cache.
+	if r3 := get(lat1, lng1); r3.Koordinat.Lat != lat1 {
+		t.Errorf("cached koordinat = %+v", r3.Koordinat)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Errorf("unmet expectations: %v", err)
+	}
+}
+
 func TestDetailService(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	if err != nil {

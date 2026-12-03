@@ -306,7 +306,7 @@ func TestHandleReverseGeocodeRoute(t *testing.T) {
 		}).AddRow("32", "JAWA BARAT", "32.73", "KOTA BANDUNG", "32.73.01", "SUKASARI", "32.73.01.1001", "SARIJADI", "40151", 100.5)
 
 		mock.ExpectQuery("FROM nk_desa_kelurahan").
-			WithArgs(-6.874, 107.589).
+			WithArgs(-6.874, 107.589, sqlmock.AnyArg(), sqlmock.AnyArg()).
 			WillReturnRows(rows)
 
 		req := httptest.NewRequest(http.MethodGet, "/v2/reverse?lat=-6.874&lng=107.589", nil)

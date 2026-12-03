@@ -5,6 +5,7 @@ import (
 	"database/sql/driver"
 	"errors"
 	"fmt"
+	"math"
 	"nusantarakita/internal/model"
 	"regexp"
 	"testing"
@@ -313,7 +314,7 @@ func TestReverseGeocode(t *testing.T) {
 		}).AddRow("32", "JAWA BARAT", "32.73", "KOTA BANDUNG", "32.73.01", "SUKASARI", "32.73.01.1001", "SARIJADI", "40151", 123.456)
 
 		mock.ExpectQuery("FROM nk_desa_kelurahan").
-			WithArgs(-6.874, 107.589).
+			WithArgs(-6.874, 107.589, sqlmock.AnyArg(), sqlmock.AnyArg()).
 			WillReturnRows(rows)
 
 		res, err := repo.ReverseGeocode(context.Background(), -6.874, 107.589)
@@ -540,5 +541,49 @@ func TestDesaListsCoalescePostalCodes(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestReverseBoundingBoxCoversSearchRadius(t *testing.T) {
+	for _, lat := range []float64{-11, -6.874, 0, 5.5, 6} {
+		dLat, dLng := reverseBoundingBox(lat, MaxReverseGeocodeMeters)
+
+		// 1 degree of latitude is ~111.2 km, so the box must reach 300 km north/south.
+		if got := dLat * 111195; got < MaxReverseGeocodeMeters {
+			t.Errorf("lat %v: box half-height %.0f m is smaller than %d m", lat, got, MaxReverseGeocodeMeters)
+		}
+		// East/west reach, measured along the parallel of the input point.
+		eastWest := dLng * math.Pi / 180 * earthRadiusMeters * math.Cos(lat*math.Pi/180)
+		if eastWest < MaxReverseGeocodeMeters-1 {
+			t.Errorf("lat %v: box half-width %.0f m is smaller than %d m", lat, eastWest, MaxReverseGeocodeMeters)
+		}
+	}
+}
+
+func TestReverseGeocodeBoxMatchesSearchRadius(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("failed to open sqlmock database: %s", err)
+	}
+	defer db.Close()
+	repo := NewDaerahRepository(db)
+
+	const lat, lng = -3.0, 128.0
+	dLat, dLng := reverseBoundingBox(lat, MaxReverseGeocodeMeters)
+	if dLat < 2.5 {
+		t.Fatalf("expected box of ~2.7 degrees for 300 km, got %f", dLat)
+	}
+
+	// Empty box: the repository must return nil without a second, full-table query.
+	mock.ExpectQuery("lat BETWEEN \\$1 - \\$3 AND \\$1 \\+ \\$3").
+		WithArgs(lat, lng, dLat, dLng).
+		WillReturnRows(sqlmock.NewRows([]string{"a", "b", "c", "d", "e", "f", "g", "h", "i", "j"}))
+
+	res, err := repo.ReverseGeocode(context.Background(), lat, lng)
+	if err != nil || res != nil {
+		t.Fatalf("expected nil, nil; got %v, %v", res, err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Errorf("unmet expectations: %v", err)
 	}
 }
