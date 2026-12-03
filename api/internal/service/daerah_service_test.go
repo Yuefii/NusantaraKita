@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 
 	"github.com/DATA-DOG/go-sqlmock"
@@ -314,6 +317,153 @@ func TestKodePosOmitEmptyConsistency(t *testing.T) {
 				}
 				if decoded.KodePos != "40151" {
 					t.Errorf("expected kode_pos 40151 for %s, got %q (%s)", tc.name, decoded.KodePos, string(b))
+				}
+			})
+		}
+	})
+}
+
+func TestDisallowedPaginationFalse(t *testing.T) {
+	t.Run("global large endpoints and search reject pagination=false before cache and DB", func(t *testing.T) {
+		var cacheHits atomic.Int32
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			cacheHits.Add(1)
+			w.WriteHeader(http.StatusOK)
+		}))
+		defer server.Close()
+
+		cases := []struct {
+			name string
+			call func(svc *DaerahService) (any, error)
+		}{
+			{
+				name: "GetKecamatan",
+				call: func(svc *DaerahService) (any, error) {
+					return svc.GetKecamatan(context.Background(), 10, 1, false)
+				},
+			},
+			{
+				name: "GetDesaKelurahan",
+				call: func(svc *DaerahService) (any, error) {
+					return svc.GetDesaKelurahan(context.Background(), 10, 1, false)
+				},
+			},
+			{
+				name: "SearchWilayah",
+				call: func(svc *DaerahService) (any, error) {
+					return svc.SearchWilayah(context.Background(), "bandung", "", 10, 1, false)
+				},
+			},
+			{
+				name: "SearchWilayah with tipe provinsi",
+				call: func(svc *DaerahService) (any, error) {
+					return svc.SearchWilayah(context.Background(), "jawa", "provinsi", 10, 1, false)
+				},
+			},
+		}
+
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				db, mock, err := sqlmock.New()
+				if err != nil {
+					t.Fatalf("failed to open sqlmock: %v", err)
+				}
+				defer db.Close()
+
+				svc := NewDaerahService(repository.NewDaerahRepository(db))
+				svc.upstashURL = server.URL
+				svc.upstashToken = "test-token"
+				svc.httpClient = server.Client()
+
+				before := cacheHits.Load()
+				if _, err := tc.call(svc); !errors.Is(err, ErrBadRequest) {
+					t.Fatalf("expected ErrBadRequest, got %v", err)
+				}
+				if cacheHits.Load() != before {
+					t.Errorf("expected cache not to be called when pagination=false is rejected")
+				}
+				if err := mock.ExpectationsWereMet(); err != nil {
+					t.Errorf("unexpected DB calls: %v", err)
+				}
+			})
+		}
+	})
+
+	t.Run("small global and parent-filtered endpoints still allow pagination=false", func(t *testing.T) {
+		cases := []struct {
+			name string
+			call func(svc *DaerahService, mock sqlmock.Sqlmock) (any, error)
+		}{
+			{
+				name: "GetProvinsi",
+				call: func(svc *DaerahService, mock sqlmock.Sqlmock) (any, error) {
+					rows := sqlmock.NewRows([]string{"kode", "nama", "lat", "lng"}).
+						AddRow("32", "JAWA BARAT", -6.92, 107.60)
+					mock.ExpectQuery("^SELECT kode, nama, lat, lng FROM nk_provinsi ORDER BY kode ASC$").WillReturnRows(rows)
+					return svc.GetProvinsi(context.Background(), 10, 1, false)
+				},
+			},
+			{
+				name: "GetKabKota",
+				call: func(svc *DaerahService, mock sqlmock.Sqlmock) (any, error) {
+					rows := sqlmock.NewRows([]string{"kode", "nama", "lat", "lng", "kode_provinsi"}).
+						AddRow("32.73", "KOTA BANDUNG", -6.91, 107.61, "32")
+					mock.ExpectQuery("^SELECT kode, nama, lat, lng, kode_provinsi FROM nk_kabupaten_kota ORDER BY kode ASC$").WillReturnRows(rows)
+					return svc.GetKabKota(context.Background(), 10, 1, false)
+				},
+			},
+			{
+				name: "GetKabKotaByProvinsi",
+				call: func(svc *DaerahService, mock sqlmock.Sqlmock) (any, error) {
+					rows := sqlmock.NewRows([]string{"kode", "nama", "lat", "lng", "kode_provinsi"}).
+						AddRow("32.73", "KOTA BANDUNG", -6.91, 107.61, "32")
+					mock.ExpectQuery("^SELECT kode, nama, lat, lng, kode_provinsi FROM nk_kabupaten_kota WHERE kode_provinsi = \\$1 ORDER BY kode ASC$").
+						WithArgs("32").WillReturnRows(rows)
+					return svc.GetKabKotaByProvinsi(context.Background(), "32", 10, 1, false)
+				},
+			},
+			{
+				name: "GetKecamatanByKabKota",
+				call: func(svc *DaerahService, mock sqlmock.Sqlmock) (any, error) {
+					rows := sqlmock.NewRows([]string{"kode", "nama", "lat", "lng", "kode_kabupaten_kota"}).
+						AddRow("32.73.01", "SUKASARI", -6.87, 107.58, "32.73")
+					mock.ExpectQuery("^SELECT kode, nama, lat, lng, kode_kabupaten_kota FROM nk_kecamatan WHERE kode_kabupaten_kota = \\$1 ORDER BY kode ASC$").
+						WithArgs("32.73").WillReturnRows(rows)
+					return svc.GetKecamatanByKabKota(context.Background(), "32.73", 10, 1, false)
+				},
+			},
+			{
+				name: "GetDesaKelurahanByKecamatan",
+				call: func(svc *DaerahService, mock sqlmock.Sqlmock) (any, error) {
+					rows := sqlmock.NewRows([]string{"kode", "nama", "lat", "lng", "kode_kecamatan", "kode_pos"}).
+						AddRow("32.73.01.1001", "SARIJADI", -6.87, 107.58, "32.73.01", "40151")
+					mock.ExpectQuery("^SELECT kode, nama, lat, lng, kode_kecamatan, COALESCE\\(kode_pos, ''\\) FROM nk_desa_kelurahan WHERE kode_kecamatan = \\$1 ORDER BY kode ASC$").
+						WithArgs("32.73.01").WillReturnRows(rows)
+					return svc.GetDesaKelurahanByKecamatan(context.Background(), "32.73.01", 10, 1, false)
+				},
+			},
+		}
+
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				db, mock, err := sqlmock.New()
+				if err != nil {
+					t.Fatalf("failed to open sqlmock: %v", err)
+				}
+				defer db.Close()
+
+				svc := NewDaerahService(repository.NewDaerahRepository(db))
+				svc.upstashURL = ""
+
+				res, err := tc.call(svc, mock)
+				if err != nil {
+					t.Fatalf("expected no error, got %v", err)
+				}
+				if res == nil {
+					t.Fatal("expected non-nil response")
+				}
+				if err := mock.ExpectationsWereMet(); err != nil {
+					t.Errorf("unmet expectations: %v", err)
 				}
 			})
 		}

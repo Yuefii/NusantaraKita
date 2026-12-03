@@ -233,3 +233,115 @@ func TestErrorResponses(t *testing.T) {
 		}
 	})
 }
+
+func TestPaginationFalseRestrictions(t *testing.T) {
+	t.Run("disallowed endpoints return 400 BAD_REQUEST without hitting DB", func(t *testing.T) {
+		targets := []string{
+			"/v2/kecamatan?pagination=false",
+			"/v2/desa-kel?pagination=false",
+			"/v2/search?q=bandung&pagination=false",
+			"/v2/search?q=jawa&tipe=provinsi&pagination=false",
+		}
+
+		for _, target := range targets {
+			t.Run(target, func(t *testing.T) {
+				mux, mock := newTestMux(t)
+				assertError(t, serve(mux, target), http.StatusBadRequest, codeBadRequest, "pagination=false")
+				if err := mock.ExpectationsWereMet(); err != nil {
+					t.Errorf("unexpected DB queries for %s: %v", target, err)
+				}
+			})
+		}
+	})
+
+	t.Run("small global and parent-filtered endpoints still allow pagination=false", func(t *testing.T) {
+		cases := []struct {
+			target    string
+			setupMock func(mock sqlmock.Sqlmock)
+		}{
+			{
+				target: "/v2/provinsi?pagination=false",
+				setupMock: func(mock sqlmock.Sqlmock) {
+					mock.ExpectQuery(provAllQuery).WillReturnRows(provRows(1))
+				},
+			},
+			{
+				target: "/v2/kab-kota?pagination=false",
+				setupMock: func(mock sqlmock.Sqlmock) {
+					rows := sqlmock.NewRows([]string{"kode", "nama", "lat", "lng", "kode_provinsi"}).
+						AddRow("32.73", "KOTA BANDUNG", -6.91, 107.61, "32")
+					mock.ExpectQuery("^SELECT kode, nama, lat, lng, kode_provinsi FROM nk_kabupaten_kota ORDER BY kode ASC$").
+						WillReturnRows(rows)
+				},
+			},
+			{
+				target: "/v2/provinsi/32/kab-kota?pagination=false",
+				setupMock: func(mock sqlmock.Sqlmock) {
+					rows := sqlmock.NewRows([]string{"kode", "nama", "lat", "lng", "kode_provinsi"}).
+						AddRow("32.73", "KOTA BANDUNG", -6.91, 107.61, "32")
+					mock.ExpectQuery("^SELECT kode, nama, lat, lng, kode_provinsi FROM nk_kabupaten_kota WHERE kode_provinsi = \\$1 ORDER BY kode ASC$").
+						WithArgs("32").WillReturnRows(rows)
+				},
+			},
+			{
+				target: "/v2/32/kab-kota?pagination=false",
+				setupMock: func(mock sqlmock.Sqlmock) {
+					rows := sqlmock.NewRows([]string{"kode", "nama", "lat", "lng", "kode_provinsi"}).
+						AddRow("32.73", "KOTA BANDUNG", -6.91, 107.61, "32")
+					mock.ExpectQuery("^SELECT kode, nama, lat, lng, kode_provinsi FROM nk_kabupaten_kota WHERE kode_provinsi = \\$1 ORDER BY kode ASC$").
+						WithArgs("32").WillReturnRows(rows)
+				},
+			},
+			{
+				target: "/v2/kab-kota/32.73/kecamatan?pagination=false",
+				setupMock: func(mock sqlmock.Sqlmock) {
+					rows := sqlmock.NewRows([]string{"kode", "nama", "lat", "lng", "kode_kabupaten_kota"}).
+						AddRow("32.73.01", "SUKASARI", -6.87, 107.58, "32.73")
+					mock.ExpectQuery("^SELECT kode, nama, lat, lng, kode_kabupaten_kota FROM nk_kecamatan WHERE kode_kabupaten_kota = \\$1 ORDER BY kode ASC$").
+						WithArgs("32.73").WillReturnRows(rows)
+				},
+			},
+			{
+				target: "/v2/32.73/kecamatan?pagination=false",
+				setupMock: func(mock sqlmock.Sqlmock) {
+					rows := sqlmock.NewRows([]string{"kode", "nama", "lat", "lng", "kode_kabupaten_kota"}).
+						AddRow("32.73.01", "SUKASARI", -6.87, 107.58, "32.73")
+					mock.ExpectQuery("^SELECT kode, nama, lat, lng, kode_kabupaten_kota FROM nk_kecamatan WHERE kode_kabupaten_kota = \\$1 ORDER BY kode ASC$").
+						WithArgs("32.73").WillReturnRows(rows)
+				},
+			},
+			{
+				target: "/v2/kecamatan/32.73.01/desa-kel?pagination=false",
+				setupMock: func(mock sqlmock.Sqlmock) {
+					rows := sqlmock.NewRows([]string{"kode", "nama", "lat", "lng", "kode_kecamatan", "kode_pos"}).
+						AddRow("32.73.01.1001", "SARIJADI", -6.87, 107.58, "32.73.01", "40151")
+					mock.ExpectQuery("^SELECT kode, nama, lat, lng, kode_kecamatan, COALESCE\\(kode_pos, ''\\) FROM nk_desa_kelurahan WHERE kode_kecamatan = \\$1 ORDER BY kode ASC$").
+						WithArgs("32.73.01").WillReturnRows(rows)
+				},
+			},
+			{
+				target: "/v2/32.73.01/desa-kel?pagination=false",
+				setupMock: func(mock sqlmock.Sqlmock) {
+					rows := sqlmock.NewRows([]string{"kode", "nama", "lat", "lng", "kode_kecamatan", "kode_pos"}).
+						AddRow("32.73.01.1001", "SARIJADI", -6.87, 107.58, "32.73.01", "40151")
+					mock.ExpectQuery("^SELECT kode, nama, lat, lng, kode_kecamatan, COALESCE\\(kode_pos, ''\\) FROM nk_desa_kelurahan WHERE kode_kecamatan = \\$1 ORDER BY kode ASC$").
+						WithArgs("32.73.01").WillReturnRows(rows)
+				},
+			},
+		}
+
+		for _, tc := range cases {
+			t.Run(tc.target, func(t *testing.T) {
+				mux, mock := newTestMux(t)
+				tc.setupMock(mock)
+				w := serve(mux, tc.target)
+				if w.Code != http.StatusOK {
+					t.Fatalf("%s: expected 200, got %d (body %s)", tc.target, w.Code, w.Body.String())
+				}
+				if err := mock.ExpectationsWereMet(); err != nil {
+					t.Errorf("%s: unmet expectations: %v", tc.target, err)
+				}
+			})
+		}
+	})
+}
