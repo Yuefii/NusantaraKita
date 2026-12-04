@@ -14,14 +14,14 @@ export const queryTableRows = [
     Parameter: 'lat',
     Type: 'number',
     Description:
-      'Koordinat latitude (-90 s/d 90, wilayah Indonesia sekitar -11 s/d 6)',
+      'Koordinat latitude (-90 s/d 90; di luar -15 s/d 10 dianggap di luar wilayah Indonesia)',
     Default: 'wajib',
   },
   {
     Parameter: 'lng',
     Type: 'number',
     Description:
-      'Koordinat longitude (-180 s/d 180, wilayah Indonesia sekitar 95 s/d 141)',
+      'Koordinat longitude (-180 s/d 180; di luar 90 s/d 145 dianggap di luar wilayah Indonesia)',
     Default: 'wajib',
   },
 ];
@@ -43,7 +43,8 @@ export const errorHandlingTableRows = [
   },
   {
     Code: '404',
-    Description: 'Koordinat berada di luar wilayah Indonesia',
+    Description:
+      'Koordinat di luar batas latitude -15 s/d 10 / longitude 90 s/d 145, atau desa/kelurahan terdekat lebih dari 300 km',
     Example: JSON.stringify(
       {
         error: {

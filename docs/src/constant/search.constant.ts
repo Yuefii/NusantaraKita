@@ -21,7 +21,7 @@ export const queryTableRows = [
     Parameter: 'tipe',
     Type: 'string',
     Description:
-      'Filter jenis wilayah: provinsi, kab-kota, kecamatan, desa-kel (opsional)',
+      'Filter jenis wilayah: provinsi, kab-kota (atau kabupaten_kota), kecamatan, desa-kel (atau desa_kelurahan) (opsional)',
     Default: 'all',
   },
   {
@@ -60,10 +60,39 @@ export const errorHandlingTableRows = [
     ),
   },
   {
+    Code: '400',
+    Description: 'Nilai parameter tipe tidak dikenal',
+    Example: JSON.stringify(
+      {
+        error: {
+          code: 'BAD_REQUEST',
+          message: 'parameter tidak valid',
+        },
+      },
+      null,
+      2,
+    ),
+  },
+  {
     Code: '404',
     Description: 'Data tidak ditemukan',
     Example: JSON.stringify(
       { error: { code: 'NOT_FOUND', message: 'tidak ditemukan data' } },
+      null,
+      2,
+    ),
+  },
+  {
+    Code: '404',
+    Description: 'Parameter halaman melebihi jumlah halaman',
+    Example: JSON.stringify(
+      {
+        error: {
+          code: 'PAGE_OUT_OF_RANGE',
+          message:
+            'nomor halaman melebihi total halaman. Halaman maksimum adalah 2',
+        },
+      },
       null,
       2,
     ),

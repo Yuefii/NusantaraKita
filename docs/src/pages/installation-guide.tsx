@@ -159,8 +159,17 @@ export const InstallationGuide = () => {
           </h3>
           <p className="text-muted-foreground text-sm leading-relaxed sm:text-base">
             Alternatif praktis tanpa perlu menginstal Go runtime di komputer
-            lokal:
+            lokal. <code>docker-compose.yml</code> juga membangun dokumentasi
+            dari folder <code>docs</code>, yang tidak ikut di-<em>clone</em>{' '}
+            oleh perintah <em>sparse-checkout</em> di atas. Tambahkan folder itu
+            terlebih dahulu, lalu jalankan dari root repositori:
           </p>
+
+          <Code
+            content={`git sparse-checkout add docs`}
+            showCopyButton
+            language="bash"
+          />
 
           <Code
             content={`docker-compose up -d`}

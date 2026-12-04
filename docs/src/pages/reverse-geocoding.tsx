@@ -15,7 +15,7 @@ import { MapPin } from 'lucide-react';
 
 const notesItems: NotesProps['items'] = [
   'Parameter lat dan lng wajib diisi dengan angka desimal floating-point yang valid.',
-  'Titik koordinat harus berada di dalam batas wilayah kepulauan Indonesia (garis batas latitude -11 s/d 6 dan longitude 95 s/d 141).',
+  'Titik koordinat harus berada di dalam batas wilayah Indonesia yang diperiksa API (latitude -15 s/d 10 dan longitude 90 s/d 145), dan desa/kelurahan terdekat harus berjarak paling jauh 300 km; jika tidak, API mengembalikan 404.',
   'Field jarak_meter menghitung jarak Euclidean/Haversine dari koordinat input ke titik pusat administratif desa/kelurahan terdekat.',
   'Setiap tingkatan wilayah di dalam data response dilengkapi dengan URL CDN file GeoJSON batas wilayah.',
 ];
