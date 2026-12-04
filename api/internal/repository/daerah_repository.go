@@ -360,8 +360,38 @@ func (r *DaerahRepository) SearchWilayah(ctx context.Context, q, tipe string, li
 
 // ---------------- Reverse Geocoding ----------------
 
+// MaxReverseGeocodeMeters is the largest distance (in meters) between the input
+// point and the nearest desa/kelurahan centroid that ReverseGeocode accepts.
+// The bounding box in the query is derived from this value.
+const MaxReverseGeocodeMeters = 300000
+
+const (
+	earthRadiusMeters = 6371000.0
+	// minCosLat keeps the longitude span finite for points very near the poles.
+	minCosLat = 0.01
+)
+
+// reverseBoundingBox returns the half-height and half-width in degrees of a
+// box that fully contains a circle of radiusMeters centered on lat.
+func reverseBoundingBox(lat, radiusMeters float64) (dLat, dLng float64) {
+	dLat = radiusMeters / earthRadiusMeters * 180 / math.Pi
+	cosLat := math.Max(math.Cos(lat*math.Pi/180), minCosLat)
+	// Spherical bound: the circle's easternmost point lies at a longitude offset
+	// of asin(sin(d/R) / cos(lat)), which is larger than dLat / cos(lat).
+	ratio := math.Sin(radiusMeters/earthRadiusMeters) / cosLat
+	if ratio >= 1 {
+		// The circle reaches a pole, so it spans every longitude.
+		return dLat, 180
+	}
+	dLng = math.Asin(ratio) * 180 / math.Pi
+	return dLat, dLng
+}
+
 func (r *DaerahRepository) ReverseGeocode(ctx context.Context, lat, lng float64) (*model.ReverseGeocodeResult, error) {
-	// Query with bounding box (+-0.5 degrees, approx 55 km)
+	// The bounding box covers the whole search radius, so no row inside the
+	// radius is missed and no full table scan fallback is needed. Candidates are
+	// ordered by Haversine distance.
+	dLat, dLng := reverseBoundingBox(lat, MaxReverseGeocodeMeters)
 	boxQuery := `SELECT 
 			p.kode, p.nama,
 			kk.kode, kk.nama,
@@ -378,8 +408,8 @@ func (r *DaerahRepository) ReverseGeocode(ctx context.Context, lat, lng float64)
 					   )
 				   ) AS jarak_meter
 			FROM nk_desa_kelurahan
-			WHERE lat BETWEEN $1 - 0.5 AND $1 + 0.5
-			  AND lng BETWEEN $2 - 0.5 AND $2 + 0.5
+			WHERE lat BETWEEN $1 - $3 AND $1 + $3
+			  AND lng BETWEEN $2 - $4 AND $2 + $4
 			ORDER BY jarak_meter ASC
 			LIMIT 1
 		) d
@@ -388,47 +418,13 @@ func (r *DaerahRepository) ReverseGeocode(ctx context.Context, lat, lng float64)
 		JOIN nk_provinsi p ON kk.kode_provinsi = p.kode`
 
 	var res model.ReverseGeocodeResult
-	err := r.db.QueryRowContext(ctx, boxQuery, lat, lng).Scan(
+	err := r.db.QueryRowContext(ctx, boxQuery, lat, lng, dLat, dLng).Scan(
 		&res.Provinsi.Kode, &res.Provinsi.Nama,
 		&res.KabupatenKota.Kode, &res.KabupatenKota.Nama,
 		&res.Kecamatan.Kode, &res.Kecamatan.Nama,
 		&res.DesaKelurahan.Kode, &res.DesaKelurahan.Nama, &res.DesaKelurahan.KodePos,
 		&res.JarakMeter,
 	)
-
-	// If no rows found within bounding box, fallback to global nearest search
-	if errors.Is(err, sql.ErrNoRows) {
-		fallbackQuery := `SELECT 
-				p.kode, p.nama,
-				kk.kode, kk.nama,
-				kc.kode, kc.nama,
-				d.kode, d.nama, COALESCE(d.kode_pos, ''),
-				d.jarak_meter
-			FROM (
-				SELECT kode, nama, kode_kecamatan, kode_pos,
-					   6371000 * 2 * ASIN(
-						   SQRT(
-							   POWER(SIN(RADIANS(lat - $1) / 2), 2) +
-							   COS(RADIANS($1)) * COS(RADIANS(lat)) *
-							   POWER(SIN(RADIANS(lng - $2) / 2), 2)
-						   )
-					   ) AS jarak_meter
-				FROM nk_desa_kelurahan
-				ORDER BY (POWER(lat - $1, 2) + POWER(lng - $2, 2)) ASC
-				LIMIT 1
-			) d
-			JOIN nk_kecamatan kc ON d.kode_kecamatan = kc.kode
-			JOIN nk_kabupaten_kota kk ON kc.kode_kabupaten_kota = kk.kode
-			JOIN nk_provinsi p ON kk.kode_provinsi = p.kode`
-
-		err = r.db.QueryRowContext(ctx, fallbackQuery, lat, lng).Scan(
-			&res.Provinsi.Kode, &res.Provinsi.Nama,
-			&res.KabupatenKota.Kode, &res.KabupatenKota.Nama,
-			&res.Kecamatan.Kode, &res.Kecamatan.Nama,
-			&res.DesaKelurahan.Kode, &res.DesaKelurahan.Nama, &res.DesaKelurahan.KodePos,
-			&res.JarakMeter,
-		)
-	}
 
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
