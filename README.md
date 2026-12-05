@@ -108,7 +108,7 @@ curl "https://api.nusantarakita.web.id/health"
 
 Langkah-langkah cara install project ini dilokal :
 
-**Prasyarat:** Pastikan kamu sudah menginstall [Go](https://go.dev/doc/install) (minimal versi 1.22) di komputermu.
+**Prasyarat:** Pastikan kamu sudah menginstall [Go](https://go.dev/doc/install) (minimal versi 1.25.0) di komputermu.
 
 Git clone API nya:
 
