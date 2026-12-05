@@ -15,6 +15,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"golang.org/x/sync/singleflight"
+
 	"nusantarakita/internal/cache"
 	"nusantarakita/internal/model"
 	"nusantarakita/internal/repository"
@@ -49,6 +51,7 @@ type DaerahService struct {
 	upstashToken        string
 	httpClient          *http.Client
 	localCache          *cache.BoundedCache[any]
+	cacheGroup          singleflight.Group
 	upstashSem          chan struct{}
 	upstashWriteTimeout time.Duration
 }
@@ -196,36 +199,47 @@ func (s *DaerahService) setInUpstash(cacheKey string, result any) {
 	}()
 }
 
-// withCache is a generic helper to check Upstash cache first, fallback to in-memory, then call the fetcher if missing
+// withCache checks in-memory L1 cache first, then deduplicates concurrent L2/fetcher lookups via singleflight.
 func (s *DaerahService) withCache(ctx context.Context, cacheKey string, fetcher func() (any, error)) (any, error) {
-	useRedis := s.upstashURL != "" && s.upstashToken != ""
-
-	// 1. Try to get from Upstash Redis
-	if useRedis {
-		if raw, ok := s.getFromUpstash(ctx, cacheKey); ok {
-			s.localCache.Set(cacheKey, raw)
-			return raw, nil
-		}
-	}
-
-	// 1b. Fallback to Local Cache when Redis is unconfigured, errors, or misses
+	// 1. Check in-memory L1 cache first to avoid unnecessary Upstash network round-trips.
 	if cached, found := s.localCache.Get(cacheKey); found {
 		return cached, nil
 	}
 
-	// 2. Fetch fresh data
-	result, err := fetcher()
+	useRedis := s.upstashURL != "" && s.upstashToken != ""
+
+	v, err, _ := s.cacheGroup.Do(cacheKey, func() (any, error) {
+		if cached, found := s.localCache.Get(cacheKey); found {
+			return cached, nil
+		}
+
+		// 2. Try to get from Upstash Redis (L2)
+		if useRedis {
+			if raw, ok := s.getFromUpstash(context.WithoutCancel(ctx), cacheKey); ok {
+				s.localCache.Set(cacheKey, raw)
+				return raw, nil
+			}
+		}
+
+		// 3. Fetch fresh data
+		result, err := fetcher()
+		if err != nil {
+			return nil, err
+		}
+
+		// 4. Store in Local Cache (L1) and Upstash (L2) if configured
+		s.localCache.Set(cacheKey, result)
+		if useRedis {
+			s.setInUpstash(cacheKey, result)
+		}
+
+		return result, nil
+	})
 	if err != nil {
 		return nil, err
 	}
 
-	// 3. Store in Local Cache (L1/fallback) and Upstash if configured
-	s.localCache.Set(cacheKey, result)
-	if useRedis {
-		s.setInUpstash(cacheKey, result)
-	}
-
-	return result, nil
+	return v, nil
 }
 
 func (s *DaerahService) geojsonURL(dir, kode string) string {

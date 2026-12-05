@@ -41,6 +41,8 @@ ENDPOINT:
 - **Pencarian / Autocomplete:**
   - `/v2/search?q={keyword}&tipe={provinsi|kab-kota|kecamatan|desa-kel}&limit=10&halaman=1`
 
+> **Catatan Pagination:** Parameter `limit` memiliki nilai default `10` dan batas maksimum `100` item per halaman (nilai di atas `100` akan dibatasi ke `100`).
+
 - **Reverse Geocoding:**
   - `/v2/reverse?lat={latitude}&lng={longitude}`
 
@@ -106,7 +108,7 @@ curl "https://api.nusantarakita.web.id/health"
 
 Langkah-langkah cara install project ini dilokal :
 
-**Prasyarat:** Pastikan kamu sudah menginstall [Go](https://go.dev/doc/install) (minimal versi 1.22) di komputermu.
+**Prasyarat:** Pastikan kamu sudah menginstall [Go](https://go.dev/doc/install) (minimal versi 1.25.0) di komputermu.
 
 Git clone API nya:
 

@@ -71,19 +71,16 @@ func main() {
 		_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok", "database": "connected"})
 	})
 
-	// Rate limiting & CORS middleware (CORS di luar agar respons 429 juga membawa header CORS)
+	// Rate limiting, Gzip, Cache-Control & CORS middleware (CORS di luar agar respons 429 juga membawa header CORS)
 	rateLimiter := middleware.NewRateLimiter(middleware.LoadRateLimitConfigFromEnv())
-	handlerWithMiddleware := corsMiddleware(rateLimiter.Middleware(mux))
+	handlerWithMiddleware := corsMiddleware(rateLimiter.Middleware(middleware.Gzip(middleware.CacheControl(mux))))
 
 	port := os.Getenv("PORT")
 	if port == "" {
 		port = "8000"
 	}
 
-	srv := &http.Server{
-		Addr:    ":" + port,
-		Handler: handlerWithMiddleware,
-	}
+	srv := newHTTPServer(":"+port, handlerWithMiddleware)
 
 	// Channel to listen for errors coming from the listener.
 	serverErrors := make(chan error, 1)
@@ -130,10 +127,21 @@ func main() {
 	}
 }
 
+func newHTTPServer(addr string, handler http.Handler) *http.Server {
+	return &http.Server{
+		Addr:              addr,
+		Handler:           handler,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
+}
+
 func corsMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Access-Control-Allow-Origin", "*")
-		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+		w.Header().Set("Access-Control-Allow-Methods", "GET, OPTIONS")
 		w.Header().Set("Access-Control-Allow-Headers", "Accept, Content-Type, Content-Length, Accept-Encoding, X-CSRF-Token, Authorization")
 		if r.Method == "OPTIONS" {
 			w.WriteHeader(http.StatusOK)
