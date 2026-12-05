@@ -42,6 +42,20 @@ func TestParseQueryParams(t *testing.T) {
 			expectedHal:   1,
 			expectedPag:   true,
 		},
+		{
+			name:          "Limit at maxLimit is preserved",
+			queryURL:      "http://example.com/api?limit=100",
+			expectedLimit: 100,
+			expectedHal:   1,
+			expectedPag:   true,
+		},
+		{
+			name:          "Limit exceeding maxLimit is capped to 100",
+			queryURL:      "http://example.com/api?limit=100000",
+			expectedLimit: 100,
+			expectedHal:   1,
+			expectedPag:   true,
+		},
 	}
 
 	for _, tt := range tests {

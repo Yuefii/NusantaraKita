@@ -119,7 +119,7 @@ func TestErrorResponses(t *testing.T) {
 
 	t.Run("limit larger than the total gives max page 1", func(t *testing.T) {
 		mux, mock := newTestMux(t)
-		expectProv(mock, 2, 1000, 1000, 0)
+		expectProv(mock, 2, 100, 100, 0)
 		assertError(t, serve(mux, "/v2/provinsi?limit=1000&halaman=2"), http.StatusNotFound,
 			"PAGE_OUT_OF_RANGE", "Halaman maksimum adalah 1")
 	})
@@ -193,14 +193,14 @@ func TestErrorResponses(t *testing.T) {
 
 	t.Run("huge limit still finds page 2 out of range", func(t *testing.T) {
 		mux, mock := newTestMux(t)
-		expectProv(mock, 38, math.MaxInt, math.MaxInt, 0)
+		expectProv(mock, 38, 100, 100, 0)
 		assertError(t, serve(mux, "/v2/provinsi?limit="+strconv.Itoa(math.MaxInt)+"&halaman=2"), http.StatusNotFound,
 			"PAGE_OUT_OF_RANGE", "Halaman maksimum adalah 1")
 	})
 
 	t.Run("huge limit on page 1 reports one page", func(t *testing.T) {
 		mux, mock := newTestMux(t)
-		expectProv(mock, 3, math.MaxInt, 0, 3)
+		expectProv(mock, 3, 100, 0, 3)
 		w := serve(mux, "/v2/provinsi?limit="+strconv.Itoa(math.MaxInt))
 		if w.Code != http.StatusOK {
 			t.Fatalf("expected 200, got %d (body %s)", w.Code, w.Body.String())

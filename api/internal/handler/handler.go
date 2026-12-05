@@ -106,12 +106,21 @@ type queryParams struct {
 	pagination bool
 }
 
+const (
+	defaultLimit = 10
+	// maxLimit membatasi jumlah maksimum item per halaman agar query database dan memory cache tidak terbebani.
+	maxLimit = 100
+)
+
 func parseQueryParams(r *http.Request) queryParams {
 	q := r.URL.Query()
 
-	limit := 10
+	limit := defaultLimit
 	if limitStr := q.Get("limit"); limitStr != "" {
 		if l, err := strconv.Atoi(limitStr); err == nil && l >= 1 {
+			if l > maxLimit {
+				l = maxLimit
+			}
 			limit = l
 		}
 	}
