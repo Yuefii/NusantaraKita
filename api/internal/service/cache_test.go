@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -202,4 +203,114 @@ func TestLocalCacheBoundedEviction(t *testing.T) {
 	if fetches.Load() != 4 {
 		t.Fatalf("expected k2 to be evicted and refetched (4 fetches), got %d", fetches.Load())
 	}
+}
+
+func TestWithCacheL1BeforeL2AndSingleflight(t *testing.T) {
+	t.Run("localCache hit skips Upstash L2 lookup", func(t *testing.T) {
+		var upstashCalls atomic.Int32
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			upstashCalls.Add(1)
+			if r.Method == http.MethodGet {
+				_ = json.NewEncoder(w).Encode(map[string]string{"result": ""})
+				return
+			}
+			w.WriteHeader(http.StatusOK)
+		}))
+		defer server.Close()
+
+		svc := NewDaerahService(nil)
+		svc.upstashURL = server.URL
+		svc.upstashToken = "test-token"
+		svc.httpClient = server.Client()
+
+		const want = `{"data":["JAWA TIMUR"]}`
+		var fetches atomic.Int32
+		fetcher := func() (any, error) {
+			fetches.Add(1)
+			return json.RawMessage(want), nil
+		}
+
+		// First call: L1 miss -> L2 miss -> fetcher -> populates L1 (and async L2).
+		res1, err := svc.withCache(context.Background(), "prov_jatim", fetcher)
+		if err != nil {
+			t.Fatalf("first call failed: %v", err)
+		}
+		if string(res1.(json.RawMessage)) != want {
+			t.Fatalf("got %s, want %s", res1, want)
+		}
+
+		// Wait briefly for async L2 SET to complete, then record call count.
+		time.Sleep(30 * time.Millisecond)
+		callsAfterFirst := upstashCalls.Load()
+
+		// Second call: must hit L1 without calling Upstash L2 or fetcher.
+		res2, err := svc.withCache(context.Background(), "prov_jatim", fetcher)
+		if err != nil {
+			t.Fatalf("second call failed: %v", err)
+		}
+		if string(res2.(json.RawMessage)) != want {
+			t.Fatalf("got %s, want %s", res2, want)
+		}
+		if fetches.Load() != 1 {
+			t.Fatalf("expected 1 fetch, got %d", fetches.Load())
+		}
+		if upstashCalls.Load() != callsAfterFirst {
+			t.Fatalf("expected L1 hit not to call Upstash (before=%d, after=%d)", callsAfterFirst, upstashCalls.Load())
+		}
+	})
+
+	t.Run("concurrent misses on same key deduplicate fetcher via singleflight", func(t *testing.T) {
+		svc := NewDaerahService(nil)
+		svc.upstashURL = ""
+
+		const workers = 12
+		const want = `{"data":["SUMATERA BARAT"]}`
+		var fetches atomic.Int32
+		fetcherStarted := make(chan struct{})
+		releaseFetcher := make(chan struct{})
+
+		fetcher := func() (any, error) {
+			if fetches.Add(1) == 1 {
+				close(fetcherStarted)
+			}
+			<-releaseFetcher
+			return json.RawMessage(want), nil
+		}
+
+		var wg sync.WaitGroup
+		errs := make(chan error, workers)
+		results := make(chan string, workers)
+
+		for i := 0; i < workers; i++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				res, err := svc.withCache(context.Background(), "prov_sumbar", fetcher)
+				if err != nil {
+					errs <- err
+					return
+				}
+				results <- string(res.(json.RawMessage))
+			}()
+		}
+
+		<-fetcherStarted
+		time.Sleep(25 * time.Millisecond)
+		close(releaseFetcher)
+		wg.Wait()
+		close(errs)
+		close(results)
+
+		for err := range errs {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		for res := range results {
+			if res != want {
+				t.Fatalf("got %s, want %s", res, want)
+			}
+		}
+		if got := fetches.Load(); got != 1 {
+			t.Fatalf("expected fetcher to run once under singleflight, got %d", got)
+		}
+	})
 }
