@@ -71,9 +71,9 @@ func main() {
 		_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok", "database": "connected"})
 	})
 
-	// Rate limiting & CORS middleware (CORS di luar agar respons 429 juga membawa header CORS)
+	// Rate limiting, Gzip, Cache-Control & CORS middleware (CORS di luar agar respons 429 juga membawa header CORS)
 	rateLimiter := middleware.NewRateLimiter(middleware.LoadRateLimitConfigFromEnv())
-	handlerWithMiddleware := corsMiddleware(rateLimiter.Middleware(mux))
+	handlerWithMiddleware := corsMiddleware(rateLimiter.Middleware(middleware.Gzip(middleware.CacheControl(mux))))
 
 	port := os.Getenv("PORT")
 	if port == "" {
