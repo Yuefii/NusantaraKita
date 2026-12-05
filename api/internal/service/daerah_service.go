@@ -39,14 +39,21 @@ func (e ErrPageExceeded) Error() string {
 	return fmt.Sprintf("nomor halaman melebihi total halaman. Halaman maksimum adalah %d", e.MaxPage)
 }
 
+const (
+	defaultUpstashWriteConcurrency = 16
+	defaultUpstashWriteTimeout     = 5 * time.Second
+)
+
 type DaerahService struct {
-	repo         *repository.DaerahRepository
-	cdnBaseURL   string
-	upstashURL   string
-	upstashToken string
-	httpClient   *http.Client
-	localCache   *cache.BoundedCache[any]
-	cacheGroup   singleflight.Group
+	repo                *repository.DaerahRepository
+	cdnBaseURL          string
+	upstashURL          string
+	upstashToken        string
+	httpClient          *http.Client
+	localCache          *cache.BoundedCache[any]
+	cacheGroup          singleflight.Group
+	upstashSem          chan struct{}
+	upstashWriteTimeout time.Duration
 }
 
 func NewDaerahService(repo *repository.DaerahRepository) *DaerahService {
@@ -62,12 +69,14 @@ func NewDaerahServiceWithCacheSize(repo *repository.DaerahRepository, maxEntries
 	}
 
 	return &DaerahService{
-		repo:         repo,
-		cdnBaseURL:   cdnBaseURL,
-		upstashURL:   os.Getenv("UPSTASH_REDIS_REST_URL"),
-		upstashToken: os.Getenv("UPSTASH_REDIS_REST_TOKEN"),
-		httpClient:   &http.Client{Timeout: 5 * time.Second},
-		localCache:   cache.NewBoundedCache[any](maxEntries, 24*time.Hour),
+		repo:                repo,
+		cdnBaseURL:          cdnBaseURL,
+		upstashURL:          os.Getenv("UPSTASH_REDIS_REST_URL"),
+		upstashToken:        os.Getenv("UPSTASH_REDIS_REST_TOKEN"),
+		httpClient:          &http.Client{Timeout: 5 * time.Second},
+		localCache:          cache.NewBoundedCache[any](maxEntries, 24*time.Hour),
+		upstashSem:          make(chan struct{}, defaultUpstashWriteConcurrency),
+		upstashWriteTimeout: defaultUpstashWriteTimeout,
 	}
 }
 
@@ -148,17 +157,41 @@ func (s *DaerahService) setInUpstash(cacheKey string, result any) {
 
 	// Upstash array format for POST: ["SET", "key", "value", "EX", seconds]
 	payload := []interface{}{"SET", cacheKey, string(resultBytes), "EX", 86400} // 24 hours
-	payloadBytes, _ := json.Marshal(payload)
-
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, s.upstashURL, bytes.NewBuffer(payloadBytes))
+	payloadBytes, err := json.Marshal(payload)
 	if err != nil {
 		return
 	}
-	req.Header.Set("Authorization", "Bearer "+s.upstashToken)
-	req.Header.Set("Content-Type", "application/json")
 
-	// Fire and forget
+	if s.upstashSem != nil {
+		select {
+		case s.upstashSem <- struct{}{}:
+		default:
+			// Drop async cache write when concurrency limit is reached to prevent unbounded goroutine buildup.
+			return
+		}
+	}
+
+	writeTimeout := s.upstashWriteTimeout
+	if writeTimeout <= 0 {
+		writeTimeout = defaultUpstashWriteTimeout
+	}
+
+	// Fire and forget with bounded concurrency and explicit timeout
 	go func() {
+		if s.upstashSem != nil {
+			defer func() { <-s.upstashSem }()
+		}
+
+		ctx, cancel := context.WithTimeout(context.Background(), writeTimeout)
+		defer cancel()
+
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.upstashURL, bytes.NewReader(payloadBytes))
+		if err != nil {
+			return
+		}
+		req.Header.Set("Authorization", "Bearer "+s.upstashToken)
+		req.Header.Set("Content-Type", "application/json")
+
 		postResp, postErr := s.httpClient.Do(req)
 		if postErr == nil {
 			postResp.Body.Close()

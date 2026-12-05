@@ -205,6 +205,101 @@ func TestLocalCacheBoundedEviction(t *testing.T) {
 	}
 }
 
+func TestSetInUpstashBoundedConcurrencyAndTimeout(t *testing.T) {
+	t.Run("bounds concurrent Upstash writes and drops excess", func(t *testing.T) {
+		var inFlight atomic.Int32
+		var maxSeen atomic.Int32
+		var totalRequests atomic.Int32
+		release := make(chan struct{})
+
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			cur := inFlight.Add(1)
+			totalRequests.Add(1)
+			for {
+				prev := maxSeen.Load()
+				if cur <= prev || maxSeen.CompareAndSwap(prev, cur) {
+					break
+				}
+			}
+			<-release
+			inFlight.Add(-1)
+			w.WriteHeader(http.StatusOK)
+		}))
+		defer server.Close()
+
+		svc := NewDaerahService(nil)
+		svc.upstashURL = server.URL
+		svc.upstashToken = "test-token"
+		svc.httpClient = server.Client()
+		svc.upstashSem = make(chan struct{}, 2)
+
+		for i := 0; i < 10; i++ {
+			svc.setInUpstash("key", "value")
+		}
+
+		deadline := time.Now().Add(500 * time.Millisecond)
+		for totalRequests.Load() < 2 && time.Now().Before(deadline) {
+			time.Sleep(5 * time.Millisecond)
+		}
+
+		// Give any unexpected extra goroutines a moment to hit the server.
+		time.Sleep(30 * time.Millisecond)
+		close(release)
+
+		// Wait for in-flight requests to finish and release semaphore slots.
+		deadline = time.Now().Add(500 * time.Millisecond)
+		for len(svc.upstashSem) > 0 && time.Now().Before(deadline) {
+			time.Sleep(5 * time.Millisecond)
+		}
+
+		if got := maxSeen.Load(); got > 2 {
+			t.Fatalf("expected max 2 concurrent writes, got %d", got)
+		}
+		if got := totalRequests.Load(); got != 2 {
+			t.Fatalf("expected exactly 2 writes accepted while saturated, got %d", got)
+		}
+		if len(svc.upstashSem) != 0 {
+			t.Fatalf("expected semaphore to drain, got %d", len(svc.upstashSem))
+		}
+	})
+
+	t.Run("enforces explicit write timeout and releases semaphore", func(t *testing.T) {
+		releaseServer := make(chan struct{})
+		started := make(chan struct{})
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			close(started)
+			<-releaseServer
+		}))
+		defer server.Close()
+		defer close(releaseServer)
+
+		svc := NewDaerahService(nil)
+		svc.upstashURL = server.URL
+		svc.upstashToken = "test-token"
+		svc.httpClient = &http.Client{} // rely on request context timeout, not client.Timeout
+		svc.upstashSem = make(chan struct{}, 1)
+		svc.upstashWriteTimeout = 30 * time.Millisecond
+
+		svc.setInUpstash("timeout_key", "value")
+
+		select {
+		case <-started:
+		case <-time.After(1 * time.Second):
+			t.Fatal("timed out waiting for Upstash write to reach server")
+		}
+
+		// Even though the server is still blocked on releaseServer, upstashWriteTimeout (30ms)
+		// must abort the HTTP call and release the semaphore slot promptly.
+		deadline := time.Now().Add(300 * time.Millisecond)
+		for len(svc.upstashSem) > 0 && time.Now().Before(deadline) {
+			time.Sleep(5 * time.Millisecond)
+		}
+		if len(svc.upstashSem) != 0 {
+			t.Fatalf("expected semaphore slot to be released after timeout, got %d", len(svc.upstashSem))
+		}
+	})
+}
+
 func TestWithCacheL1BeforeL2AndSingleflight(t *testing.T) {
 	t.Run("localCache hit skips Upstash L2 lookup", func(t *testing.T) {
 		var upstashCalls atomic.Int32
