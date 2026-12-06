@@ -1,4 +1,5 @@
 import type { ResponseJsonListItem } from '@/components/ui/response-json-structure';
+import { commonErrorHandlingRows } from '@/constant/get-provinsi.constant';
 
 export const queryTableHeaders = [
   'Parameter',
@@ -97,6 +98,7 @@ export const errorHandlingTableRows = [
       2,
     ),
   },
+  ...commonErrorHandlingRows,
   {
     Code: '500',
     Description: 'Server Error',
