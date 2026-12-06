@@ -71,15 +71,25 @@ export const GetKecamatan = () => {
 
           <div className="space-y-2">
             <h3 className="text-foreground text-sm font-semibold">
-              2. Kecamatan Berdasarkan Kode Kabupaten / Kota
+              2. Kecamatan Berdasarkan Kode Kabupaten / Kota (RESTful & Legacy)
             </h3>
-            <EndpointUrl
-              method="GET"
-              url="https://api.nusantarakita.web.id/v2/{kodeKabKota}/kecamatan"
-            />
+            <div className="space-y-2.5">
+              <EndpointUrl
+                method="GET"
+                url="https://api.nusantarakita.web.id/v2/kab-kota/{kode}/kecamatan"
+              />
+              <EndpointUrl
+                method="GET"
+                url="https://api.nusantarakita.web.id/v2/{kodeKabKota}/kecamatan"
+              />
+            </div>
             <span className="text-muted-foreground mt-2 block text-xs">
-              Ganti <code>{'{kodeKabKota}'}</code> dengan kode kabupaten/kota
-              (contoh: <code>32.73</code> untuk Kota Bandung).
+              Ganti <code>{'{kode}'}</code> / <code>{'{kodeKabKota}'}</code>{' '}
+              dengan kode kabupaten/kota (contoh: <code>32.73</code> untuk Kota
+              Bandung). Pola RESTful{' '}
+              <code>/v2/kab-kota/{'{kode}'}/kecamatan</code> direkomendasikan;
+              pola lama <code>/v2/{'{kodeKabKota}'}/kecamatan</code> tetap
+              didukung untuk kompatibilitas mundur.
             </span>
           </div>
 
@@ -139,6 +149,10 @@ export const GetKecamatan = () => {
           <div className="text-muted-foreground text-xs font-semibold tracking-wider uppercase">
             Kecamatan di Kabupaten Aceh Selatan (11.01)
           </div>
+          <EndpointUrl
+            method="GET"
+            url="https://api.nusantarakita.web.id/v2/kab-kota/11.01/kecamatan"
+          />
           <EndpointUrl
             method="GET"
             url="https://api.nusantarakita.web.id/v2/11.01/kecamatan"

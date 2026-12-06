@@ -18,7 +18,7 @@ export const queryTableRows = [
   {
     Parameter: 'limit',
     Type: 'integer',
-    Description: 'Menentukan jumlah item per halaman',
+    Description: 'Menentukan jumlah item per halaman (maksimal 100)',
     Default: '10',
   },
   {

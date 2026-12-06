@@ -18,6 +18,10 @@ const notesItems: NotesProps['items'] = [
   'Pencarian mendukung nama provinsi, kabupaten/kota, kecamatan, desa/kelurahan, dan 5 digit kode pos.',
   'Hasil pencarian diurutkan berdasarkan tingkat relevansi tertinggi (Exact Match > Prefix Match > Substring Match).',
   'Field hierarki mempermudah integrasi fitur autocomplete atau dropdown pencarian alamat di antarmuka web dan mobile.',
+  <>
+    Parameter <code>pagination=false</code> tidak didukung pada endpoint ini dan
+    akan mengembalikan error <code>400 BAD_REQUEST</code>.
+  </>,
 ];
 
 export const SearchApiDoc = () => {
