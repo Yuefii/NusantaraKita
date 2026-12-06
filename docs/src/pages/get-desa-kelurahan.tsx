@@ -72,15 +72,25 @@ export const GetDesaKelurahan = () => {
 
           <div className="space-y-2">
             <h3 className="text-foreground text-sm font-semibold">
-              2. Desa / Kelurahan Berdasarkan Kode Kecamatan
+              2. Desa / Kelurahan Berdasarkan Kode Kecamatan (RESTful & Legacy)
             </h3>
-            <EndpointUrl
-              method="GET"
-              url="https://api.nusantarakita.web.id/v2/{kodeKecamatan}/desa-kel"
-            />
+            <div className="space-y-2.5">
+              <EndpointUrl
+                method="GET"
+                url="https://api.nusantarakita.web.id/v2/kecamatan/{kode}/desa-kel"
+              />
+              <EndpointUrl
+                method="GET"
+                url="https://api.nusantarakita.web.id/v2/{kodeKecamatan}/desa-kel"
+              />
+            </div>
             <span className="text-muted-foreground mt-2 block text-xs">
-              Ganti <code>{'{kodeKecamatan}'}</code> dengan kode 6-digit
-              kecamatan (contoh: <code>32.73.01</code> untuk Sukasari).
+              Ganti <code>{'{kode}'}</code> / <code>{'{kodeKecamatan}'}</code>{' '}
+              dengan kode 6-digit kecamatan (contoh: <code>32.73.01</code> untuk
+              Sukasari). Pola RESTful{' '}
+              <code>/v2/kecamatan/{'{kode}'}/desa-kel</code> direkomendasikan;
+              pola lama <code>/v2/{'{kodeKecamatan}'}/desa-kel</code> tetap
+              didukung untuk kompatibilitas mundur.
             </span>
           </div>
 
@@ -140,6 +150,10 @@ export const GetDesaKelurahan = () => {
           <div className="text-muted-foreground text-xs font-semibold tracking-wider uppercase">
             Desa / Kelurahan di Kecamatan Bakongan (11.01.01)
           </div>
+          <EndpointUrl
+            method="GET"
+            url="https://api.nusantarakita.web.id/v2/kecamatan/11.01.01/desa-kel"
+          />
           <EndpointUrl
             method="GET"
             url="https://api.nusantarakita.web.id/v2/11.01.01/desa-kel"

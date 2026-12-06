@@ -72,6 +72,12 @@ export const routers = createBrowserRouter([
                 .ReverseGeocodingApiDoc,
             }),
           },
+          {
+            path: 'health',
+            lazy: async () => ({
+              Component: (await import('@/pages/health')).HealthApiDoc,
+            }),
+          },
         ],
       },
       {

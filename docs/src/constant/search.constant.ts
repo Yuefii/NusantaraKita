@@ -27,7 +27,7 @@ export const queryTableRows = [
   {
     Parameter: 'limit',
     Type: 'integer',
-    Description: 'Menentukan jumlah item per halaman',
+    Description: 'Menentukan jumlah item per halaman (maksimal 100)',
     Default: '10',
   },
   {
@@ -39,7 +39,8 @@ export const queryTableRows = [
   {
     Parameter: 'pagination',
     Type: 'boolean',
-    Description: 'Menampilkan/menyembunyikan informasi paginasi (true/false)',
+    Description:
+      'Menampilkan informasi paginasi (hanya mendukung true; pagination=false ditolak dengan 400 BAD_REQUEST)',
     Default: 'true',
   },
 ];
@@ -67,6 +68,21 @@ export const errorHandlingTableRows = [
         error: {
           code: 'BAD_REQUEST',
           message: 'parameter tidak valid',
+        },
+      },
+      null,
+      2,
+    ),
+  },
+  {
+    Code: '400',
+    Description: 'Parameter pagination=false tidak didukung pada endpoint ini',
+    Example: JSON.stringify(
+      {
+        error: {
+          code: 'BAD_REQUEST',
+          message:
+            'parameter pagination=false tidak didukung pada endpoint ini',
         },
       },
       null,

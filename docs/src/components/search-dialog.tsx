@@ -1,6 +1,7 @@
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
 import {
+  Activity,
   BookOpen,
   Compass,
   FileCode,
@@ -106,6 +107,15 @@ const SEARCH_ITEMS: SearchItem[] = [
     url: '/api-documentation/reverse-geocoding',
     badge: 'GET',
     icon: <MapPin className="h-4 w-4 text-rose-500" />,
+  },
+  {
+    id: 'health-check',
+    title: 'GET Health Check',
+    subtitle: 'Memeriksa status server API dan koneksi database',
+    category: 'API Documentation',
+    url: '/api-documentation/health',
+    badge: 'GET',
+    icon: <Activity className="h-4 w-4 text-emerald-500" />,
   },
 
   // Data Wilayah

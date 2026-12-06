@@ -27,7 +27,7 @@ const navMenus: NavMenuGroup[] = [
     title: 'API Documentation',
     url: '#',
     isActive: true,
-    badge: '6',
+    badge: '7',
     items: [
       {
         title: 'Provinsi',
@@ -57,6 +57,11 @@ const navMenus: NavMenuGroup[] = [
       {
         title: 'Reverse Geocoding',
         url: '/api-documentation/reverse-geocoding',
+        method: 'GET',
+      },
+      {
+        title: 'Health Check',
+        url: '/api-documentation/health',
         method: 'GET',
       },
     ],
