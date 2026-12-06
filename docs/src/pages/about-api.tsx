@@ -1,7 +1,9 @@
+import Code from '@/components/ui/code';
 import {
   ProfileCard,
   type ProfileCardProps,
 } from '@/components/ui/profile-card';
+import Table from '@/components/ui/table';
 import { BookOpen, ExternalLink } from 'lucide-react';
 
 const developers: ProfileCardProps[] = [
@@ -143,7 +145,115 @@ export const AboutApi = () => {
         </div>
       </section>
 
-      {/* 3. Tim Pengembang */}
+      {/* 3. Performa, Caching & Keamanan API */}
+      <section
+        id="performa-keamanan"
+        className="scroll-mt-20 space-y-5"
+      >
+        <h2 className="group border-border/50 text-foreground flex items-center gap-2 border-b pb-2 text-xl font-bold tracking-tight sm:text-2xl">
+          <span>Performa, Caching &amp; Keamanan API</span>
+          <a
+            href="#performa-keamanan"
+            className="text-muted-foreground/40 opacity-0 transition-opacity group-hover:opacity-100"
+          >
+            #
+          </a>
+        </h2>
+
+        <div className="space-y-4">
+          <div className="space-y-1.5">
+            <h3 className="text-foreground text-base font-semibold">
+              Rate Limiting per IP (429 Too Many Requests)
+            </h3>
+            <p className="text-muted-foreground text-sm leading-relaxed sm:text-base">
+              API menerapkan pembatasan laju permintaan menggunakan algoritma{' '}
+              <em>token bucket</em> per alamat IP (default: <code>20</code>{' '}
+              permintaan/detik dengan kapasitas burst <code>40</code>). Endpoint{' '}
+              <code>/health</code> dan metode <code>OPTIONS</code> dikecualikan
+              dari pembatasan ini. Jika batas terlampaui, server mengembalikan
+              status <code>429 Too Many Requests</code> dengan kode{' '}
+              <code>RATE_LIMIT_EXCEEDED</code> dan header{' '}
+              <code>Retry-After</code> (dalam detik).
+            </p>
+          </div>
+
+          <div className="space-y-1.5">
+            <h3 className="text-foreground text-base font-semibold">
+              Kompresi Gzip
+            </h3>
+            <p className="text-muted-foreground text-sm leading-relaxed sm:text-base">
+              API mendukung kompresi respons menggunakan <code>gzip</code>{' '}
+              apabila klien menyertakan header{' '}
+              <code>Accept-Encoding: gzip</code>. Server akan menyertakan header{' '}
+              <code>Vary: Accept-Encoding</code> dan{' '}
+              <code>Content-Encoding: gzip</code> untuk memperkecil ukuran
+              payload JSON.
+            </p>
+          </div>
+
+          <div className="space-y-1.5">
+            <h3 className="text-foreground text-base font-semibold">
+              HTTP Cache Headers
+            </h3>
+            <p className="text-muted-foreground text-sm leading-relaxed sm:text-base">
+              Seluruh endpoint read-only (<code>GET</code> dan <code>HEAD</code>
+              ) di bawah prefix <code>/v2/</code> yang berhasil (status{' '}
+              <code>2xx</code>) secara otomatis menyertakan header{' '}
+              <code>Cache-Control: public, max-age=86400</code> (24 jam) untuk
+              mengoptimalkan caching di browser maupun CDN.
+            </p>
+          </div>
+
+          <div className="space-y-2 pt-1">
+            <h3 className="text-foreground text-base font-semibold">
+              Error Handling Global (405 &amp; 429)
+            </h3>
+            <Table
+              columnHeaders={['Code', 'Description', 'Example']}
+              rowData={[
+                {
+                  Code: '405',
+                  Description:
+                    'Metode HTTP tidak diizinkan pada endpoint yang tersedia (hanya mendukung GET/HEAD)',
+                  Example: JSON.stringify(
+                    {
+                      error: {
+                        code: 'METHOD_NOT_ALLOWED',
+                        message: 'Metode tidak diizinkan',
+                      },
+                    },
+                    null,
+                    2,
+                  ),
+                },
+                {
+                  Code: '429',
+                  Description:
+                    'Batas permintaan per IP terlampaui (disertai header Retry-After)',
+                  Example: JSON.stringify(
+                    {
+                      error: {
+                        code: 'RATE_LIMIT_EXCEEDED',
+                        message:
+                          'Terlalu banyak permintaan, silakan coba lagi nanti',
+                      },
+                    },
+                    null,
+                    2,
+                  ),
+                },
+              ]}
+            />
+            <Code
+              content={`HTTP/1.1 429 Too Many Requests\nContent-Type: application/json\nRetry-After: 1`}
+              showCopyButton
+              language="http"
+            />
+          </div>
+        </div>
+      </section>
+
+      {/* 4. Tim Pengembang */}
       <section
         id="arsitektur"
         className="scroll-mt-20 space-y-5"
