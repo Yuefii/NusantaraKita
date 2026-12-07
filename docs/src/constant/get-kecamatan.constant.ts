@@ -1,4 +1,5 @@
 import type { ResponseJsonListItem } from '@/components/ui/response-json-structure';
+import { commonErrorHandlingRows } from '@/constant/get-provinsi.constant';
 
 const getKecamatanResponseStructureData: ResponseJsonListItem[] = [
   {
@@ -82,6 +83,7 @@ const errorHandlingTableRows = [
       2,
     ),
   },
+  ...commonErrorHandlingRows,
   {
     Code: '500',
     Description: 'Server Error',

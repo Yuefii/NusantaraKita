@@ -29,6 +29,37 @@ export const queryTableRows = [
   },
 ];
 
+export const commonErrorHandlingRows = [
+  {
+    Code: '405',
+    Description: 'Metode HTTP tidak diizinkan (hanya GET/HEAD)',
+    Example: JSON.stringify(
+      {
+        error: {
+          code: 'METHOD_NOT_ALLOWED',
+          message: 'Metode tidak diizinkan',
+        },
+      },
+      null,
+      2,
+    ),
+  },
+  {
+    Code: '429',
+    Description: 'Batas permintaan per IP terlampaui (header Retry-After)',
+    Example: JSON.stringify(
+      {
+        error: {
+          code: 'RATE_LIMIT_EXCEEDED',
+          message: 'Terlalu banyak permintaan, silakan coba lagi nanti',
+        },
+      },
+      null,
+      2,
+    ),
+  },
+];
+
 export const errorHandlingTableRows = [
   {
     Code: '404',
@@ -54,6 +85,7 @@ export const errorHandlingTableRows = [
       2,
     ),
   },
+  ...commonErrorHandlingRows,
   {
     Code: '500',
     Description: 'Server Error',

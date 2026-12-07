@@ -1,5 +1,68 @@
 import Code from '@/components/ui/code';
+import Table from '@/components/ui/table';
 import { Terminal } from 'lucide-react';
+
+const envTableHeaders = ['Variabel', 'Default', 'Deskripsi'];
+
+const envTableRows = [
+  {
+    Variabel: 'DATABASE_URL',
+    Default: '-',
+    Deskripsi: 'Path file SQLite lokal atau URL koneksi database LibSQL/Turso.',
+  },
+  {
+    Variabel: 'CDN_BASE_URL',
+    Default: '-',
+    Deskripsi: 'Base URL CDN untuk file GeoJSON batas wilayah.',
+  },
+  {
+    Variabel: 'UPSTASH_REDIS_REST_URL',
+    Default: '-',
+    Deskripsi:
+      'URL REST endpoint Upstash Redis untuk distributed cache (opsional).',
+  },
+  {
+    Variabel: 'UPSTASH_REDIS_REST_TOKEN',
+    Default: '-',
+    Deskripsi: 'Token autentikasi Upstash Redis REST API (opsional).',
+  },
+  {
+    Variabel: 'LOCAL_CACHE_MAX_ENTRIES',
+    Default: '5000',
+    Deskripsi:
+      'Batas maksimum entri in-memory LRU cache data wilayah (TTL 24 jam).',
+  },
+  {
+    Variabel: 'COUNT_CACHE_MAX_ENTRIES',
+    Default: '5000',
+    Deskripsi:
+      'Batas maksimum entri in-memory LRU cache total item paginasi (TTL 24 jam).',
+  },
+  {
+    Variabel: 'RATE_LIMIT_ENABLED',
+    Default: 'true',
+    Deskripsi:
+      'Mengaktifkan atau menonaktifkan token bucket rate limiter per IP.',
+  },
+  {
+    Variabel: 'RATE_LIMIT_RPS',
+    Default: '20',
+    Deskripsi:
+      'Batas permintaan per detik (requests per second) per IP pada token bucket.',
+  },
+  {
+    Variabel: 'RATE_LIMIT_BURST',
+    Default: '40',
+    Deskripsi:
+      'Kapasitas burst maksimum per IP sebelum respons 429 dikembalikan.',
+  },
+  {
+    Variabel: 'RATE_LIMIT_TRUST_PROXY',
+    Default: 'false',
+    Deskripsi:
+      'Jika true, membaca IP klien dari header reverse proxy (X-Forwarded-For / X-Real-IP).',
+  },
+];
 
 const cloneCommand =
   'git clone --filter=blob:none --no-checkout https://github.com/Yuefii/NusantaraKita.git && cd NusantaraKita && git sparse-checkout set api data && git checkout';
@@ -79,6 +142,19 @@ export const InstallationGuide = () => {
           showCopyButton
           language="bash"
         />
+        <div className="space-y-2 pt-2">
+          <h3 className="text-foreground text-base font-semibold">
+            Daftar Variabel Environment (<code>api/.env.example</code>)
+          </h3>
+          <p className="text-muted-foreground text-sm leading-relaxed">
+            Sesuaikan konfigurasi database, CDN, in-memory LRU cache, dan rate
+            limiting pada berkas <code>.env</code> sesuai kebutuhan deployment:
+          </p>
+          <Table
+            columnHeaders={envTableHeaders}
+            rowData={envTableRows}
+          />
+        </div>
       </section>
 
       {/* Step 3: Run Server */}
