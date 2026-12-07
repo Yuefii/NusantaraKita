@@ -17,6 +17,7 @@ const DOCS_PAGES = [
   },
   { title: 'Search & Autocomplete', url: '/api-documentation/search' },
   { title: 'Reverse Geocoding', url: '/api-documentation/reverse-geocoding' },
+  { title: 'GET Health Check', url: '/api-documentation/health' },
   { title: 'Data Wilayah: Provinsi', url: '/data-wilayah/provinsi' },
   {
     title: 'Data Wilayah: Kabupaten / Kota',
