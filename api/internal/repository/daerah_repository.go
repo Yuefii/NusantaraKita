@@ -41,9 +41,9 @@ func NewDaerahRepositoryWithCacheSize(db *sql.DB, maxEntries int) *DaerahReposit
 }
 
 // fetchPaginatedData is a generic function to fetch paginated or non-paginated data from the database
-func fetchPaginatedData[T any](ctx context.Context, r *DaerahRepository, query string, countQuery string, args []interface{}, limit, offset int, pagination bool, scanFunc func(*sql.Rows) (T, error)) ([]T, int, error) {
+func fetchPaginatedData[T any](ctx context.Context, r *DaerahRepository, query string, countQuery string, dataArgs []interface{}, countArgs []interface{}, limit, offset int, pagination bool, scanFunc func(*sql.Rows) (T, error)) ([]T, int, error) {
 	if !pagination {
-		rows, err := r.db.QueryContext(ctx, query, args...)
+		rows, err := r.db.QueryContext(ctx, query, dataArgs...)
 		if err != nil {
 			return nil, 0, err
 		}
@@ -70,7 +70,7 @@ func fetchPaginatedData[T any](ctx context.Context, r *DaerahRepository, query s
 	defer cancel()
 
 	// Create a cache key for the count query
-	countCacheKey := fmt.Sprintf("count_%s_%v", countQuery, args)
+	countCacheKey := fmt.Sprintf("count_%s_%v", countQuery, countArgs)
 
 	type countResult struct {
 		total int
@@ -94,7 +94,7 @@ func fetchPaginatedData[T any](ctx context.Context, r *DaerahRepository, query s
 		}
 
 		var total int
-		err := r.db.QueryRowContext(ctx, countQuery, args...).Scan(&total)
+		err := r.db.QueryRowContext(ctx, countQuery, countArgs...).Scan(&total)
 		if err != nil {
 			cancel() // Abort the data query immediately
 		} else {
@@ -106,8 +106,8 @@ func fetchPaginatedData[T any](ctx context.Context, r *DaerahRepository, query s
 	// Goroutine 2: Execute SELECT DATA query
 	go func() {
 		var result []T
-		finalArgs := append(args, limit, offset)
-		paginatedQuery := fmt.Sprintf("%s LIMIT $%d OFFSET $%d", query, len(args)+1, len(args)+2)
+		finalArgs := append(append([]interface{}{}, dataArgs...), limit, offset)
+		paginatedQuery := fmt.Sprintf("%s LIMIT $%d OFFSET $%d", query, len(dataArgs)+1, len(dataArgs)+2)
 		rows, err := r.db.QueryContext(ctx, paginatedQuery, finalArgs...)
 		if err != nil {
 			cancel() // Abort the count query immediately
@@ -151,7 +151,7 @@ func fetchPaginatedData[T any](ctx context.Context, r *DaerahRepository, query s
 func (r *DaerahRepository) GetProvinsi(ctx context.Context, limit, offset int, pagination bool) ([]model.Provinsi, int, error) {
 	query := "SELECT kode, nama, lat, lng FROM nk_provinsi ORDER BY kode ASC"
 	countQuery := "SELECT COUNT(*) FROM nk_provinsi"
-	return fetchPaginatedData(ctx, r, query, countQuery, nil, limit, offset, pagination, func(rows *sql.Rows) (model.Provinsi, error) {
+	return fetchPaginatedData(ctx, r, query, countQuery, nil, nil, limit, offset, pagination, func(rows *sql.Rows) (model.Provinsi, error) {
 		var p model.Provinsi
 		err := rows.Scan(&p.Kode, &p.Nama, &p.Lat, &p.Lng)
 		return p, err
@@ -162,7 +162,7 @@ func (r *DaerahRepository) GetProvinsi(ctx context.Context, limit, offset int, p
 func (r *DaerahRepository) GetKabKota(ctx context.Context, limit, offset int, pagination bool) ([]model.KabupatenKota, int, error) {
 	query := "SELECT kode, nama, lat, lng, kode_provinsi FROM nk_kabupaten_kota ORDER BY kode ASC"
 	countQuery := "SELECT COUNT(*) FROM nk_kabupaten_kota"
-	return fetchPaginatedData(ctx, r, query, countQuery, nil, limit, offset, pagination, func(rows *sql.Rows) (model.KabupatenKota, error) {
+	return fetchPaginatedData(ctx, r, query, countQuery, nil, nil, limit, offset, pagination, func(rows *sql.Rows) (model.KabupatenKota, error) {
 		var k model.KabupatenKota
 		err := rows.Scan(&k.Kode, &k.Nama, &k.Lat, &k.Lng, &k.KodeProvinsi)
 		return k, err
@@ -172,7 +172,7 @@ func (r *DaerahRepository) GetKabKota(ctx context.Context, limit, offset int, pa
 func (r *DaerahRepository) GetKabKotaByProvinsi(ctx context.Context, kodeProv string, limit, offset int, pagination bool) ([]model.KabupatenKota, int, error) {
 	query := "SELECT kode, nama, lat, lng, kode_provinsi FROM nk_kabupaten_kota WHERE kode_provinsi = $1 ORDER BY kode ASC"
 	countQuery := "SELECT COUNT(*) FROM nk_kabupaten_kota WHERE kode_provinsi = $1"
-	return fetchPaginatedData(ctx, r, query, countQuery, []interface{}{kodeProv}, limit, offset, pagination, func(rows *sql.Rows) (model.KabupatenKota, error) {
+	return fetchPaginatedData(ctx, r, query, countQuery, []interface{}{kodeProv}, []interface{}{kodeProv}, limit, offset, pagination, func(rows *sql.Rows) (model.KabupatenKota, error) {
 		var k model.KabupatenKota
 		err := rows.Scan(&k.Kode, &k.Nama, &k.Lat, &k.Lng, &k.KodeProvinsi)
 		return k, err
@@ -183,7 +183,7 @@ func (r *DaerahRepository) GetKabKotaByProvinsi(ctx context.Context, kodeProv st
 func (r *DaerahRepository) GetKecamatan(ctx context.Context, limit, offset int, pagination bool) ([]model.Kecamatan, int, error) {
 	query := "SELECT kode, nama, lat, lng, kode_kabupaten_kota FROM nk_kecamatan ORDER BY kode ASC"
 	countQuery := "SELECT COUNT(*) FROM nk_kecamatan"
-	return fetchPaginatedData(ctx, r, query, countQuery, nil, limit, offset, pagination, func(rows *sql.Rows) (model.Kecamatan, error) {
+	return fetchPaginatedData(ctx, r, query, countQuery, nil, nil, limit, offset, pagination, func(rows *sql.Rows) (model.Kecamatan, error) {
 		var k model.Kecamatan
 		err := rows.Scan(&k.Kode, &k.Nama, &k.Lat, &k.Lng, &k.KodeKabupatenKota)
 		return k, err
@@ -193,7 +193,7 @@ func (r *DaerahRepository) GetKecamatan(ctx context.Context, limit, offset int, 
 func (r *DaerahRepository) GetKecamatanByKabKota(ctx context.Context, kodeKab string, limit, offset int, pagination bool) ([]model.Kecamatan, int, error) {
 	query := "SELECT kode, nama, lat, lng, kode_kabupaten_kota FROM nk_kecamatan WHERE kode_kabupaten_kota = $1 ORDER BY kode ASC"
 	countQuery := "SELECT COUNT(*) FROM nk_kecamatan WHERE kode_kabupaten_kota = $1"
-	return fetchPaginatedData(ctx, r, query, countQuery, []interface{}{kodeKab}, limit, offset, pagination, func(rows *sql.Rows) (model.Kecamatan, error) {
+	return fetchPaginatedData(ctx, r, query, countQuery, []interface{}{kodeKab}, []interface{}{kodeKab}, limit, offset, pagination, func(rows *sql.Rows) (model.Kecamatan, error) {
 		var k model.Kecamatan
 		err := rows.Scan(&k.Kode, &k.Nama, &k.Lat, &k.Lng, &k.KodeKabupatenKota)
 		return k, err
@@ -204,7 +204,7 @@ func (r *DaerahRepository) GetKecamatanByKabKota(ctx context.Context, kodeKab st
 func (r *DaerahRepository) GetDesaKelurahan(ctx context.Context, limit, offset int, pagination bool) ([]model.DesaKelurahan, int, error) {
 	query := "SELECT kode, nama, lat, lng, kode_kecamatan, COALESCE(kode_pos, '') FROM nk_desa_kelurahan ORDER BY kode ASC"
 	countQuery := "SELECT COUNT(*) FROM nk_desa_kelurahan"
-	return fetchPaginatedData(ctx, r, query, countQuery, nil, limit, offset, pagination, func(rows *sql.Rows) (model.DesaKelurahan, error) {
+	return fetchPaginatedData(ctx, r, query, countQuery, nil, nil, limit, offset, pagination, func(rows *sql.Rows) (model.DesaKelurahan, error) {
 		var d model.DesaKelurahan
 		err := rows.Scan(&d.Kode, &d.Nama, &d.Lat, &d.Lng, &d.KodeKecamatan, &d.KodePos)
 		return d, err
@@ -214,7 +214,7 @@ func (r *DaerahRepository) GetDesaKelurahan(ctx context.Context, limit, offset i
 func (r *DaerahRepository) GetDesaKelurahanByKecamatan(ctx context.Context, kodeKec string, limit, offset int, pagination bool) ([]model.DesaKelurahan, int, error) {
 	query := "SELECT kode, nama, lat, lng, kode_kecamatan, COALESCE(kode_pos, '') FROM nk_desa_kelurahan WHERE kode_kecamatan = $1 ORDER BY kode ASC"
 	countQuery := "SELECT COUNT(*) FROM nk_desa_kelurahan WHERE kode_kecamatan = $1"
-	return fetchPaginatedData(ctx, r, query, countQuery, []interface{}{kodeKec}, limit, offset, pagination, func(rows *sql.Rows) (model.DesaKelurahan, error) {
+	return fetchPaginatedData(ctx, r, query, countQuery, []interface{}{kodeKec}, []interface{}{kodeKec}, limit, offset, pagination, func(rows *sql.Rows) (model.DesaKelurahan, error) {
 		var d model.DesaKelurahan
 		err := rows.Scan(&d.Kode, &d.Nama, &d.Lat, &d.Lng, &d.KodeKecamatan, &d.KodePos)
 		return d, err
@@ -284,7 +284,8 @@ func (r *DaerahRepository) SearchWilayah(ctx context.Context, q, tipe string, li
 
 	var query string
 	var countQuery string
-	var args []interface{}
+	var dataArgs []interface{}
+	var countArgs []interface{}
 
 	switch tipe {
 	case "provinsi":
@@ -293,7 +294,8 @@ func (r *DaerahRepository) SearchWilayah(ctx context.Context, q, tipe string, li
 			WHERE nama ILIKE $1 ESCAPE '\'
 			ORDER BY CASE WHEN LOWER(nama) = LOWER($2) THEN 1 WHEN LOWER(nama) LIKE LOWER($3) || '%' ESCAPE '\' THEN 2 ELSE 3 END, nama ASC`
 		countQuery = `SELECT COUNT(*) FROM nk_provinsi WHERE nama ILIKE $1 ESCAPE '\'`
-		args = []interface{}{pattern, exact, escaped}
+		dataArgs = []interface{}{pattern, exact, escaped}
+		countArgs = []interface{}{pattern}
 
 	case "kab-kota", "kabupaten_kota":
 		query = `SELECT k.kode, k.nama, 'kabupaten_kota' AS tipe, k.lat, k.lng, '' AS kode_pos,
@@ -303,7 +305,8 @@ func (r *DaerahRepository) SearchWilayah(ctx context.Context, q, tipe string, li
 			WHERE k.nama ILIKE $1 ESCAPE '\'
 			ORDER BY CASE WHEN LOWER(k.nama) = LOWER($2) THEN 1 WHEN LOWER(k.nama) LIKE LOWER($3) || '%' ESCAPE '\' THEN 2 ELSE 3 END, k.nama ASC`
 		countQuery = `SELECT COUNT(*) FROM nk_kabupaten_kota WHERE nama ILIKE $1 ESCAPE '\'`
-		args = []interface{}{pattern, exact, escaped}
+		dataArgs = []interface{}{pattern, exact, escaped}
+		countArgs = []interface{}{pattern}
 
 	case "kecamatan":
 		query = `SELECT kc.kode, kc.nama, 'kecamatan' AS tipe, kc.lat, kc.lng, '' AS kode_pos,
@@ -314,7 +317,8 @@ func (r *DaerahRepository) SearchWilayah(ctx context.Context, q, tipe string, li
 			WHERE kc.nama ILIKE $1 ESCAPE '\'
 			ORDER BY CASE WHEN LOWER(kc.nama) = LOWER($2) THEN 1 WHEN LOWER(kc.nama) LIKE LOWER($3) || '%' ESCAPE '\' THEN 2 ELSE 3 END, kc.nama ASC`
 		countQuery = `SELECT COUNT(*) FROM nk_kecamatan WHERE nama ILIKE $1 ESCAPE '\'`
-		args = []interface{}{pattern, exact, escaped}
+		dataArgs = []interface{}{pattern, exact, escaped}
+		countArgs = []interface{}{pattern}
 
 	case "desa-kel", "desa_kelurahan":
 		query = `SELECT d.kode, d.nama, 'desa_kelurahan' AS tipe, d.lat, d.lng, COALESCE(d.kode_pos, '') AS kode_pos,
@@ -326,7 +330,8 @@ func (r *DaerahRepository) SearchWilayah(ctx context.Context, q, tipe string, li
 			WHERE d.nama ILIKE $1 ESCAPE '\' OR d.kode_pos = $2
 			ORDER BY CASE WHEN LOWER(d.nama) = LOWER($3) THEN 1 WHEN LOWER(d.nama) LIKE LOWER($4) || '%' ESCAPE '\' THEN 2 ELSE 3 END, d.nama ASC`
 		countQuery = `SELECT COUNT(*) FROM nk_desa_kelurahan WHERE nama ILIKE $1 ESCAPE '\' OR kode_pos = $2`
-		args = []interface{}{pattern, exact, exact, escaped}
+		dataArgs = []interface{}{pattern, exact, exact, escaped}
+		countArgs = []interface{}{pattern, exact}
 
 	default: // All types
 		query = `SELECT kode, nama, tipe, lat, lng, kode_pos, hierarki FROM (
@@ -348,10 +353,11 @@ func (r *DaerahRepository) SearchWilayah(ctx context.Context, q, tipe string, li
 				(SELECT COUNT(*) FROM nk_kecamatan WHERE nama ILIKE $1 ESCAPE '\') +
 				(SELECT COUNT(*) FROM nk_desa_kelurahan WHERE nama ILIKE $1 ESCAPE '\' OR kode_pos = $2)
 			)`
-		args = []interface{}{pattern, exact, exact, escaped}
+		dataArgs = []interface{}{pattern, exact, exact, escaped}
+		countArgs = []interface{}{pattern, exact}
 	}
 
-	return fetchPaginatedData(ctx, r, query, countQuery, args, limit, offset, pagination, func(rows *sql.Rows) (model.SearchItem, error) {
+	return fetchPaginatedData(ctx, r, query, countQuery, dataArgs, countArgs, limit, offset, pagination, func(rows *sql.Rows) (model.SearchItem, error) {
 		var item model.SearchItem
 		err := rows.Scan(&item.Kode, &item.Nama, &item.Tipe, &item.Lat, &item.Lng, &item.KodePos, &item.Hierarki)
 		return item, err

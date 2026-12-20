@@ -211,7 +211,7 @@ func TestHandleSearchRoute(t *testing.T) {
 	t.Run("GET /v2/search with valid query returns results", func(t *testing.T) {
 		countRows := sqlmock.NewRows([]string{"count"}).AddRow(1)
 		mock.ExpectQuery("SELECT COUNT\\(\\*\\) FROM nk_provinsi").
-			WithArgs("%jawa%", "jawa", "jawa").
+			WithArgs("%jawa%").
 			WillReturnRows(countRows)
 
 		rows := sqlmock.NewRows([]string{"kode", "nama", "tipe", "lat", "lng", "kode_pos", "hierarki"}).
