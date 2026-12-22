@@ -91,13 +91,20 @@ func TestSearchTrimsQueryAndPreservesTypes(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			svc, mock := newSearchService(t)
 			// pattern, exact equality [/ kode_pos], escaped prefix for ORDER BY LIKE
+			countArgs := []driver.Value{"%" + tt.q + "%"}
+			if tt.tipe == "" || tt.resultType == "desa_kelurahan" {
+				countArgs = append(countArgs, tt.q) // kode_pos / exact for desa & all-types
+			}
+			
+			mock.ExpectQuery(regexp.QuoteMeta("COUNT(*)")).WithArgs(countArgs...).
+				WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
+
+			// Arguments for data query
 			args := []driver.Value{"%" + tt.q + "%", tt.q}
 			if tt.tipe == "" || tt.resultType == "desa_kelurahan" {
-				args = append(args, tt.q) // kode_pos / exact for desa & all-types
+				args = append(args, tt.q)
 			}
-			args = append(args, tt.q) // escaped q (no wildcards in these cases)
-			mock.ExpectQuery(regexp.QuoteMeta("COUNT(*)")).WithArgs(args...).
-				WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
+			args = append(args, tt.q)
 
 			dataArgs := append(append([]driver.Value{}, args...), 10, 0)
 			rows := sqlmock.NewRows([]string{"kode", "nama", "tipe", "lat", "lng", "kode_pos", "hierarki"}).

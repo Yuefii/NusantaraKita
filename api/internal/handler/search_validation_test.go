@@ -34,7 +34,7 @@ func TestSearchInputErrors(t *testing.T) {
 func TestSearchAcceptsTrimmedUnicodeQuery(t *testing.T) {
 	mux, mock := newTestMux(t)
 	mock.ExpectQuery(regexp.QuoteMeta("SELECT COUNT(*) FROM nk_provinsi")).
-		WithArgs("%é中%", "é中", "é中").
+		WithArgs("%é中%").
 		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
 	rows := sqlmock.NewRows([]string{"kode", "nama", "tipe", "lat", "lng", "kode_pos", "hierarki"}).
 		AddRow("32", "é中", "provinsi", -6.9, 107.6, "", "é中")
